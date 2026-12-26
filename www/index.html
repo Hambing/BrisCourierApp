@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#F36462">
+<meta name="format-detection" content="telephone=no">
+<title>BRIS 脚夫端</title>
+<style>
+:root{
+  --bg:#EFE7E4; --card:#fff; --ink:#2A1B33; --mut:#7A6B82;
+  --brand:#F36462; --purple:#522566; --yellow:#FFD60A; --line:#522566;
+  --shadow:0 6px 0 rgba(82,37,102,.18);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.5;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display:flex;flex-direction:column;min-height:100%;
+}
+.topbar{
+  background:var(--brand);border-bottom:4px solid var(--purple);
+  padding:18px 18px 20px;text-align:center;color:#fff;
+}
+.topbar .logo{font-size:26px;font-weight:900;letter-spacing:1px;text-shadow:2px 2px 0 var(--purple)}
+.topbar .sub{font-size:12px;font-weight:700;opacity:.95;margin-top:2px;letter-spacing:.4px}
+main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
+.hidden{display:none!important}
+
+/* ---------- 启动页 ---------- */
+#splashView{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;text-align:center;gap:14px}
+.splash-site{font-size:22px;font-weight:900;color:var(--purple)}
+.splash-url{font-size:12px;color:var(--mut);word-break:break-all;max-width:300px}
+.spinner{width:34px;height:34px;border-radius:50%;border:4px solid rgba(82,37,102,.18);border-top-color:var(--brand);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.splash-hint{font-size:13px;color:var(--mut)}
+.link-btn{
+  background:none;border:0;padding:10px 14px;color:var(--purple);font-weight:800;font-size:14px;
+  text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-family:inherit;
+}
+
+/* ---------- 选择页 ---------- */
+.title{font-size:17px;font-weight:900;color:var(--purple);margin:2px 0 10px}
+.title small{display:block;font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.3px;margin-top:2px}
+.cards{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.site{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  background:var(--card);border:3px solid var(--purple);border-radius:16px;
+  padding:13px 14px;box-shadow:var(--shadow);cursor:pointer;font-family:inherit;
+  transition:transform .12s ease, background .12s ease;
+}
+.site:active{transform:scale(.985)}
+.site .dot{width:38px;height:38px;border-radius:12px;flex:0 0 38px;display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:15px;color:#fff;border:2px solid var(--purple)}
+.site .meta{flex:1;min-width:0}
+.site .nm{font-weight:900;font-size:15px;color:var(--ink)}
+.site .host{font-size:12px;color:var(--mut);word-break:break-all}
+.site .tick{width:24px;height:24px;border-radius:50%;border:2px solid var(--purple);flex:0 0 24px;display:flex;align-items:center;justify-content:center;color:transparent;font-size:14px;font-weight:900}
+.site.sel{background:#FFF7D6}
+.site.sel .tick{background:var(--yellow);color:var(--purple)}
+
+.custom-box{background:var(--card);border:3px dashed var(--purple);border-radius:16px;padding:12px 14px;margin-bottom:16px}
+.custom-box label{display:block;font-size:12px;font-weight:800;color:var(--purple);margin-bottom:6px}
+.custom-box input{
+  width:100%;padding:11px 12px;border-radius:10px;border:2px solid #D9CFE0;
+  font-size:15px;font-family:inherit;color:var(--ink);background:#FBF8FA;outline:none;
+}
+.custom-box input:focus{border-color:var(--brand);background:#fff}
+.custom-box .tip{font-size:11px;color:var(--mut);margin-top:6px}
+
+.seg{display:flex;background:#fff;border:3px solid var(--purple);border-radius:14px;padding:4px;gap:4px;margin-bottom:18px;box-shadow:var(--shadow)}
+.seg button{
+  flex:1;border:0;background:transparent;border-radius:10px;padding:10px 6px;font-family:inherit;
+  font-size:14px;font-weight:800;color:var(--purple);cursor:pointer;line-height:1.25;
+}
+.seg button small{display:block;font-size:10px;font-weight:700;color:var(--mut)}
+.seg button.on{background:var(--purple);color:#fff}
+.seg button.on small{color:#E9D9F3}
+
+.enter-btn{
+  width:100%;border:3px solid var(--purple);border-radius:16px;background:var(--yellow);
+  color:var(--purple);font-size:17px;font-weight:900;padding:15px 16px;font-family:inherit;
+  box-shadow:0 5px 0 var(--purple);cursor:pointer;letter-spacing:.5px;
+}
+.enter-btn:active{transform:translateY(3px);box-shadow:0 2px 0 var(--purple)}
+.enter-btn:disabled{opacity:.45;box-shadow:none;transform:none;cursor:not-allowed}
+.err{color:#C0392B;font-size:13px;font-weight:700;margin:-8px 0 12px;min-height:18px}
+.foot{margin-top:22px;text-align:center;font-size:11px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">BRIS 脚夫端</div>
+  <div class="sub">BRIS COURIER · 配送任务 / 路线导航 / 扫码取货 / 到货签收</div>
+</header>
+
+<main>
+  <!-- 已有配置：启动页 -->
+  <section id="splashView" class="hidden">
+    <div class="splash-site" id="splashSite">BRIS Store</div>
+    <div class="splash-url" id="splashUrl"></div>
+    <div class="spinner" id="splashSpin"></div>
+    <div class="splash-hint" id="splashHint">正在进入脚夫端…</div>
+    <button class="link-btn" id="btnChangeSite" onclick="showPicker()">进入较慢？切换站点 / 更改设置</button>
+  </section>
+
+  <!-- 首次启动 / 更改设置：站点与界面选择 -->
+  <section id="pickerView">
+    <div class="title">选择要连接的站点<small>Choose your store site</small></div>
+    <div class="cards" id="presetCards"></div>
+
+    <div class="custom-box">
+      <label for="customInput">自定义站点（可选）<small style="font-weight:700;color:#7A6B82"> · Custom site URL</small></label>
+      <input id="customInput" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 https://bris.example.com">
+      <div class="tip">只填域名即可；已选上方站点时留空。</div>
+    </div>
+
+    <div class="title">脚夫端界面<small>Courier UI theme</small></div>
+    <div class="seg" id="themeSeg">
+      <button type="button" data-theme="courier2" class="on">品牌新版<small>BRIS 浅色</small></button>
+      <button type="button" data-theme="courier">经典版<small>深色</small></button>
+    </div>
+
+    <div class="err" id="errMsg"></div>
+    <button class="enter-btn" id="btnEnter" onclick="enterApp()">进入脚夫端</button>
+    <div class="foot">v1.0.0 · 禾谱科技 Happin Tech</div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var CFG_KEY = 'bris_courier_shell_cfg_v1';
+  var COURIER_PATH = '/brisstore/courier/';
+
+  var PRESETS = [
+    { id: 'one2free', name: 'BRIS Store', host: 'bris.one2free.top', short: 'BR', color: '#F36462' },
+    { id: 'happin', name: 'Happin', host: 'bris.happin.me', short: 'HP', color: '#7B4BB7' },
+    { id: 'ciggy', name: 'Ciggy Republic', host: 'bris.ciggyrepublic01.com', short: 'CR', color: '#E8960C' }
+  ];
+
+  var state = { presetId: '', site: '', theme: 'courier2' };
+  var timer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function loadCfg() {
+    try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function saveCfg(cfg) {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function normalizeSite(input) {
+    var s = String(input || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    var u;
+    try { u = new URL(s); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (!u.hostname || u.hostname.indexOf('.') < 0) return '';
+    return u.origin;
+  }
+
+  function buildUrl(site, theme) {
+    return site.replace(/\/+$/, '') + COURIER_PATH + (theme === 'courier' ? 'courier.html' : 'courier2.html');
+  }
+
+  function renderPresets() {
+    var box = $('presetCards');
+    box.innerHTML = '';
+    PRESETS.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'site' + (state.presetId === p.id ? ' sel' : '');
+      b.setAttribute('data-id', p.id);
+      b.innerHTML =
+        '<span class="dot" style="background:' + p.color + '">' + p.short + '</span>' +
+        '<span class="meta"><span class="nm">' + p.name + '</span><span class="host">https://' + p.host + '</span></span>' +
+        '<span class="tick">✓</span>';
+      b.onclick = function () {
+        state.presetId = p.id;
+        state.site = 'https://' + p.host;
+        $('customInput').value = '';
+        $('errMsg').textContent = '';
+        renderPresets();
+        updateEnterState();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function renderTheme() {
+    Array.prototype.forEach.call($('themeSeg').querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-theme') === state.theme);
+    });
+  }
+
+  function updateEnterState() {
+    var custom = normalizeSite($('customInput').value);
+    var site = custom || state.site;
+    $('btnEnter').disabled = !site;
+  }
+
+  function showPicker() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    $('splashView').classList.add('hidden');
+    $('pickerView').classList.remove('hidden');
+    updateEnterState();
+  }
+
+  function enterApp() {
+    var custom = normalizeSite($('customInput').value);
+    var site = custom || state.site;
+    if (!site) { $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return; }
+    if (!$('customInput').value.trim() && !state.presetId) {
+      $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return;
+    }
+    var cfg = { site: site, theme: state.theme, presetId: custom ? '' : state.presetId, savedAt: Date.now() };
+    saveCfg(cfg);
+    $('errMsg').textContent = '';
+    $('splashSite').textContent = custom ? site.replace(/^https?:\/\//, '') : (findPreset(state.presetId).name || site);
+    $('splashUrl').textContent = buildUrl(site, state.theme);
+    $('btnEnter').disabled = true;
+    location.replace(buildUrl(site, state.theme));
+  }
+
+  function findPreset(id) {
+    for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].id === id) return PRESETS[i];
+    return null;
+  }
+
+  function boot() {
+    var cfg = loadCfg();
+    var forcePicker = /[?&]picker=1\b/.test(location.search);
+
+    $('customInput').addEventListener('input', function () {
+      if (this.value.trim()) { state.presetId = ''; state.site = ''; renderPresets(); }
+      $('errMsg').textContent = '';
+      updateEnterState();
+    });
+    Array.prototype.forEach.call($('themeSeg').querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () {
+        state.theme = b.getAttribute('data-theme');
+        renderTheme();
+      });
+    });
+
+    if (cfg && cfg.site && !forcePicker) {
+      state.site = cfg.site;
+      state.theme = cfg.theme === 'courier' ? 'courier' : 'courier2';
+      state.presetId = cfg.presetId || '';
+      var preset = findPreset(state.presetId);
+      $('pickerView').classList.add('hidden');
+      $('splashView').classList.remove('hidden');
+      $('splashSite').textContent = preset ? preset.name : cfg.site.replace(/^https?:\/\//, '');
+      $('splashUrl').textContent = buildUrl(state.site, state.theme);
+      timer = setTimeout(function () {
+        location.replace(buildUrl(state.site, state.theme));
+      }, 1500);
+      return;
+    }
+
+    if (cfg && cfg.site) {
+      // 设置页预填上次选择
+      state.site = cfg.site;
+      state.theme = cfg.theme === 'courier' ? 'courier' : 'courier2';
+      state.presetId = cfg.presetId || '';
+      if (!state.presetId) $('customInput').value = cfg.site;
+    }
+    renderPresets();
+    renderTheme();
+    updateEnterState();
+  }
+
+  // 从远端页返回本页（含系统返回）时页面可能从缓存恢复，重新执行 boot
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) boot();
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

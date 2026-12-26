@@ -1,0 +1,29 @@
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Android 构建产物与本地配置
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+android/app/release/
+*.iml
+
+# iOS 构建产物与本地配置
+ios/App/Pods/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/build/
+ios/App/DerivedData/
+ios/App/App.xcworkspace/xcuserdata/
+ios/App/App.xcodeproj/xcuserdata/
+ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+ios/App/App/Info.plist.bak
+ios/exportOptions.plist.local
+*.ipa
+*.apk
+*.aab

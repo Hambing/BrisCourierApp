@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BRIS 脚夫端</string>
+    <string name="title_activity_main">BRIS 脚夫端</string>
+    <string name="package_name">me.happin.briscourier</string>
+    <string name="custom_url_scheme">me.happin.briscourier</string>
+</resources>

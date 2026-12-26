@@ -1,0 +1,20 @@
+{
+  "appId": "me.happin.briscourier",
+  "appName": "BRIS 脚夫端",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "bris.one2free.top",
+      "*.one2free.top",
+      "bris.happin.me",
+      "*.happin.me",
+      "bris.ciggyrepublic01.com",
+      "*.ciggyrepublic01.com"
+    ]
+  }
+}
