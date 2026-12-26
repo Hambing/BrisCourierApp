@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.0.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.0.1`
 
 ## 目录结构
 
@@ -17,6 +17,7 @@
 | `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案，`ITSAppUsesNonExemptEncryption=false`） |
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
 | `scripts/build-android.ps1` | Windows 一键构建签名 Release APK 并归档到 `../artifacts/BrisCourierApp/<版本>/` |
+| `scripts/test-launcher.mjs` | 启动页回归测试（jsdom 模拟选站点 → 点进入的点击链路），`node scripts/test-launcher.mjs` |
 | `.github/workflows/ios-testflight.yml` | iOS 云构建（GitHub Actions macOS runner → Archive → Export IPA → TestFlight） |
 | `../artifacts/BrisCourierApp/<版本>/` | 构建产物归档目录 |
 
@@ -87,4 +88,5 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.0.1**：修复启动页点「进入脚夫端」「切换站点」没有反应——按钮原先用内联 `onclick` 调用闭包内的函数，导致 `ReferenceError`；改为在 `boot()` 里用 `onclick` 属性绑定，补「正在进入…」按钮反馈与地址无效提示、切换站点时补渲染站点卡片/主题预选。新增 `scripts/test-launcher.mjs` 回归测试。
 - **1.0.0**：首个壳版本。站点选择启动页、三站点白名单、courier2 / courier 双界面入口、Android 相机/定位/震动权限与返回键站点切换菜单、品牌图标与启动图、签名 Release APK、iOS 工程与 TestFlight 云构建配置。

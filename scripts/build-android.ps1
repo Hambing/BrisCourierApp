@@ -1,4 +1,4 @@
-# 一键构建 BRIS 脚夫端 Android 签名 Release APK，并归档到 BRISStore\artifacts\BrisCourierApp\<version>\
+﻿# 一键构建 BRIS 脚夫端 Android 签名 Release APK，并归档到 BRISStore\artifacts\BrisCourierApp\<version>\
 # 用法（在 BrisCourierApp 目录）： powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -37,8 +37,10 @@ Copy-Item -Force $apkSrc $apkOut
 $apksigner = Join-Path $env:ANDROID_HOME 'build-tools\34.0.0\apksigner.bat'
 if (Test-Path $apksigner) {
     Write-Host '==> 校验 APK 签名'
-    & $apksigner verify --print-certs $apkOut | Select-Object -First 4 | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'APK 签名校验失败' }
+    $verifyOut = @(& $apksigner verify --print-certs $apkOut 2>&1)
+    $verifyCode = $LASTEXITCODE
+    $verifyOut | Select-Object -First 4 | ForEach-Object { Write-Host $_ }
+    if ($verifyCode -ne 0) { throw "APK 签名校验失败`n$($verifyOut -join "`n")" }
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 $apkOut).Hash

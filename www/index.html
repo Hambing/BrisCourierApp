@@ -104,7 +104,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     <div class="splash-url" id="splashUrl"></div>
     <div class="spinner" id="splashSpin"></div>
     <div class="splash-hint" id="splashHint">正在进入脚夫端…</div>
-    <button class="link-btn" id="btnChangeSite" onclick="showPicker()">进入较慢？切换站点 / 更改设置</button>
+    <button class="link-btn" id="btnChangeSite">进入较慢？切换站点 / 更改设置</button>
   </section>
 
   <!-- 首次启动 / 更改设置：站点与界面选择 -->
@@ -125,8 +125,8 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     </div>
 
     <div class="err" id="errMsg"></div>
-    <button class="enter-btn" id="btnEnter" onclick="enterApp()">进入脚夫端</button>
-    <div class="foot">v1.0.0 · 禾谱科技 Happin Tech</div>
+    <button class="enter-btn" id="btnEnter">进入脚夫端</button>
+    <div class="foot">v1.0.1 · 禾谱科技 Happin Tech</div>
   </section>
 </main>
 
@@ -208,25 +208,35 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
 
   function showPicker() {
     if (timer) { clearTimeout(timer); timer = null; }
+    if (!state.presetId && state.site) $('customInput').value = state.site;
+    renderPresets();
+    renderTheme();
     $('splashView').classList.add('hidden');
     $('pickerView').classList.remove('hidden');
     updateEnterState();
   }
 
   function enterApp() {
-    var custom = normalizeSite($('customInput').value);
+    var raw = $('customInput').value.trim();
+    var custom = normalizeSite(raw);
+    if (raw && !custom) { $('errMsg').textContent = '站点地址无效，请填写如 https://bris.one2free.top 的地址。'; return; }
     var site = custom || state.site;
-    if (!site) { $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return; }
-    if (!$('customInput').value.trim() && !state.presetId) {
-      $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return;
-    }
+    if (!site || !state.presetId && !custom) { $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return; }
+    var url = buildUrl(site, state.theme);
     var cfg = { site: site, theme: state.theme, presetId: custom ? '' : state.presetId, savedAt: Date.now() };
     saveCfg(cfg);
     $('errMsg').textContent = '';
-    $('splashSite').textContent = custom ? site.replace(/^https?:\/\//, '') : (findPreset(state.presetId).name || site);
-    $('splashUrl').textContent = buildUrl(site, state.theme);
+    $('splashSite').textContent = custom ? site.replace(/^https?:\/\//, '') : ((findPreset(state.presetId) || {}).name || site);
+    $('splashUrl').textContent = url;
     $('btnEnter').disabled = true;
-    location.replace(buildUrl(site, state.theme));
+    $('btnEnter').textContent = '正在进入…';
+    try {
+      location.replace(url);
+    } catch (e) {
+      $('btnEnter').disabled = false;
+      $('btnEnter').textContent = '进入脚夫端';
+      $('errMsg').textContent = '无法打开脚夫端：' + ((e && e.message) || e);
+    }
   }
 
   function findPreset(id) {
@@ -237,6 +247,10 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
   function boot() {
     var cfg = loadCfg();
     var forcePicker = /[?&]picker=1\b/.test(location.search);
+
+    // 注意：脚本在 IIFE 闭包内，不能用内联 onclick，必须在此绑定
+    $('btnEnter').onclick = enterApp;
+    $('btnChangeSite').onclick = showPicker;
 
     $('customInput').addEventListener('input', function () {
       if (this.value.trim()) { state.presetId = ''; state.site = ''; renderPresets(); }
