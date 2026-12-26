@@ -51,6 +51,12 @@
 	<string>脚夫端需要使用相机进行扫码取货、自拍身份核实以及送达/收款拍照凭证。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>脚夫端需要在使用期间获取定位，用于路线导航、实时位置共享以及到站判定。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>驾驶模式下 App 切到后台或锁屏时，需要继续获取定位以向配单员同步实时位置，直到你回到 App 或关闭位置共享。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>脚夫端需要访问相册以选择送达凭证照片。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

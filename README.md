@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.0.1`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.1.0`
 
 ## 目录结构
 
@@ -12,9 +12,9 @@
 |---|---|
 | `www/index.html` | 壳的本地启动页：选择站点 + 界面主题（品牌新版 / 经典版），选中后记住并跳转远端脚夫页 |
 | `capacitor.config.json` | Capacitor 配置：appId、appName、`server.allowNavigation`（限定 3 个站点域名及子域留在 App 内，其它链接如 wa.me / Google Maps 交系统浏览器） |
-| `android/` | Android 原生工程（已在 AndroidManifest 声明相机 / 定位 / 震动权限；MainActivity 定制状态栏颜色与返回键菜单） |
+| `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单与后台续传判定；`LocationRelayService` 驾驶模式后台位置续传） |
 | `android/keystore/`、`android/keystore.properties` | Android 发布签名证书与密码（**务必备份，丢失后无法覆盖升级，切勿外传**） |
-| `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案，`ITSAppUsesNonExemptEncryption=false`） |
+| `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案、`UIBackgroundModes=location` 后台定位声明、`ITSAppUsesNonExemptEncryption=false`） |
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
 | `scripts/build-android.ps1` | Windows 一键构建签名 Release APK 并归档到 `../artifacts/BrisCourierApp/<版本>/` |
 | `scripts/test-launcher.mjs` | 启动页回归测试（jsdom 模拟选站点 → 点进入的点击链路），`node scripts/test-launcher.mjs` |
@@ -30,6 +30,28 @@
    - 扫码取货 / 自拍核实 / 签收拍照：`getUserMedia` → Capacitor 自动请求相机权限（页面自带 BarcodeDetector 优先、ZXing 兜底）
    - 路线导航 / 实时位置共享：`navigator.geolocation` → 首次使用弹系统定位授权
    - 震动提示、语音播报（speechSynthesis）、全屏导航、MapLibre WebGL 均可用
+
+## 驾驶模式：后台持续定位（1.1.0，Android 已实现）
+
+脚夫页 H5 本身在 App 切后台/锁屏后会被系统挂起，定位随之中断。1.1.0 起 Android 原生侧增加 `LocationRelayService`（`location` 类型前台服务）接力：
+
+1. **触发条件**（缺一不可，三项都满足才会续传）：App 即将退到后台（`MainActivity.onPause`）；当前页面是 `<站点>/brisstore/courier/...`；脚夫会话有效（存在 `bris_courier` Cookie）；页面里「实时位置共享」开关已打开（`localStorage['bris_loc_share_on:<花名>'] === '1'`）。
+2. **后台行为**：启动常驻通知「BRIS 脚夫端正在后台共享位置」，用系统定位（GPS + 网络定位，`PARTIAL_WAKE_LOCK` 防休眠断流）持续取点，按与 H5 相同的契约上报：
+   - `POST /brisstore/api/courier/location/track`（`{source:'gps',points:[{clientPointId,lat,lng,recordedAt,accuracyM,speedMps,heading}]}`，与页面共用 Cookie 和会话）
+   - 每 25 秒 `POST /brisstore/api/courier/session/heartbeat` 保活花名会话
+   - 间隔取自 `config.rules.location.uploadIntervalMs`（夹在 3–15 秒，且不超过 `delivery.locationFreshSeconds/2`）；配置 `rules.location.enabled` 为 false 时服务自行停止；接口返回 401/403 即停（被顶号/退出）。
+   - 断网时点先入内存队列（最多 300 个，超限丢最旧），恢复后重试补传。
+3. **回到前台**：`MainActivity.onResume` 立即停掉服务，通知消失，由 H5 恢复自行上报，不会重复发点。
+4. **从最近任务划掉 App**：`onTaskRemoved` 停止服务，不再后台上报。
+5. **首次启动权限**：系统会申请「通知」权限（Android 13+，用于显示常驻通知）；定位权限已在脚夫页首次开启位置共享时申请。
+6. **荣耀 / 华为等国产系统省电限制**：必须在系统里放行后台，否则服务会被「应用启动管理」杀掉。建议给司机装机时做一次：
+   - 设置 → 应用 → 应用启动管理 → 找到「BRIS 脚夫端」→ 关闭「自动管理」→ 打开「允许自启动」「允许关联启动」「允许后台活动」；
+   - 设置 → 电池 → 更多电池设置 → 打开「休眠时始终保持网络连接」；
+   - 在多任务界面把「BRIS 脚夫端」卡片下拉/点锁，锁定后台；
+   - 设置 → 应用 → 特殊访问权限 → 电池优化 → 改为「不允许优化」。
+   - 判断是否生效：按 Home 键退到桌面/锁屏后，通知栏应保留「BRIS 脚夫端正在后台共享位置」常驻通知，且 1～2 分钟内后台调度的轨迹里能看到新点。
+
+iOS 端：`Info.plist` 已补 `UIBackgroundModes=location` 与 `NSLocationAlwaysAndWhenInUseUsageDescription` 文案，但 iOS 的「始终允许」后台定位需要在真机上用 Xcode 构建验证（当前无 Mac 环境），且 WKWebView 后台 JS 被挂起的问题仍需在 Mac 上补原生定位续传（同 Android 思路），1.1.0 暂只同步配置与文案。
 
 ## Android 构建与分发
 
@@ -88,5 +110,6 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.1.0**：驾驶模式后台持续定位。Android 新增 `LocationRelayService`（`location` 前台服务，`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` / `POST_NOTIFICATIONS` 权限，`foregroundServiceType="location"`，常驻通知），App 退到后台且位置共享开启时接手 GPS/网络定位并按 H5 同契约续传轨迹与心跳，回前台即停、避免重复；`MainActivity` 增加 `onPause/onResume` 判定、通知权限申请；`Android 13+` 通知权限。iOS `Info.plist` 补 `UIBackgroundModes=location` 与始终定位说明文案；版本升至 1.1.0（versionCode 3 / iOS build 3）。
 - **1.0.1**：修复启动页点「进入脚夫端」「切换站点」没有反应——按钮原先用内联 `onclick` 调用闭包内的函数，导致 `ReferenceError`；改为在 `boot()` 里用 `onclick` 属性绑定，补「正在进入…」按钮反馈与地址无效提示、切换站点时补渲染站点卡片/主题预选。新增 `scripts/test-launcher.mjs` 回归测试。
 - **1.0.0**：首个壳版本。站点选择启动页、三站点白名单、courier2 / courier 双界面入口、Android 相机/定位/震动权限与返回键站点切换菜单、品牌图标与启动图、签名 Release APK、iOS 工程与 TestFlight 云构建配置。
