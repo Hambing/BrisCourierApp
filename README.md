@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.3.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.4.0`
 
 ## 目录结构
 
@@ -12,8 +12,11 @@
 |---|---|
 | `www/index.html` | 壳的本地启动页：选择站点 + 界面主题（品牌新版 / 经典版），选中后记住并跳转远端脚夫页 |
 | `capacitor.config.json` | Capacitor 配置：appId、appName、`server.allowNavigation`（限定 3 个站点域名及子域留在 App 内，其它链接如 wa.me / Google Maps 交系统浏览器） |
-| `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单、后台续传判定与原生扫码 JS 桥；`LocationRelayService` 驾驶模式后台位置续传；`ScanActivity` 原生扫码） |
+| `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单、Cookie 镜像与 1.4.0 原生桥注入；`CourierGuardService` 后台守护；`ScanActivity` 原生扫码；`CaptureActivity` 原生拍照；`TtsEngine` 原生语音；`OfflineQueue` 离线队列） |
+| `ios/native-swift-draft/` | iOS 原生桥草案 `CourierNativeHost.swift`（P1–P5 对应 Swift 代码，**未编译**，需 Mac/Xcode 集成验证，见目录内 README） |
 | `scripts/test-native-scan-bridge.mjs` | 原生扫码桥回归测试（提取 MainActivity 注入脚本，模拟两包成功/取消/拒权限回退/失败提示），`npm run test:scan-bridge` |
+| `scripts/test-native-bridges.mjs` | 1.4.0 注入增强桥回归测试（TTS 接管/onend、相机输入接管与回退、fetch 镜像入队、导航快照、退后台状态采集，33 项断言），`npm run test:bridges` |
+| `docs/PLAN-1.4.0.md` | 1.4.0（P1–P5）落盘任务清单与验收项 |
 | `android/keystore/`、`android/keystore.properties` | Android 发布签名证书与密码（**务必备份，丢失后无法覆盖升级，切勿外传**） |
 | `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案、`UIBackgroundModes=location` 后台定位声明、`ITSAppUsesNonExemptEncryption=false`） |
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
@@ -31,6 +34,16 @@
    - 扫码取货 / 自拍核实 / 签收拍照：`getUserMedia` → Capacitor 自动请求相机权限（页面自带 BarcodeDetector 优先、ZXing 兜底）
    - 路线导航 / 实时位置共享：`navigator.geolocation` → 首次使用弹系统定位授权
    - 震动提示、语音播报（speechSynthesis）、全屏导航、MapLibre WebGL 均可用
+
+## 原生能力增强 P1–P5（1.4.0，Android 已实现；iOS 见 `ios/native-swift-draft/`）
+
+统一由 `CourierGuardService`（后台守护，`foregroundServiceType="location|dataSync"`）与注入脚本 `NATIVE_ENHANCE_JS` 实现，页面侧不改代码，原生不可用时回退 H5 原逻辑；详见 `docs/PLAN-1.4.0.md`。
+
+- **P1 后台会话保活 + 新单通知**：App 退到后台（`onPause` 后 700ms 判非扫码/拍照页）且页面为 `/brisstore/courier/...`、存在 `bris_courier` Cookie 时启动前台服务（回前台 `onResume` 即停）。服务每 25s `session/heartbeat`，每 `rules.courier.refreshSeconds`（10–300s，默认 30s）GET `bundle`；按 H5 `checkNewOrders` 同规则识别新派 `assigned` 订单（基线 id 来自退后台时采集并持久化，首次只建基线不打扰）→ 高优先级通知（`bris_orders` 通道，响铃/震动/点击回 App）+ 原生语音提醒。位置共享开启时继续按 1.1.0 规则续传 `location/track`。
+- **P2 原生语音播报**：`TtsEngine`（`TextToSpeech` + 导航用途 `AudioAttributes` + 瞬时 AudioFocus 压低音乐），zh-CN / zh-TW / en-AU 自动回退；注入脚本接管 `speechSynthesis.speak / cancel / getVoices`，播完回调 `onend`（被打断按结束回调，避免页面 `navAnnounceTexts` 卡住）。
+- **P3 锁屏/后台导航续播（轻量版）**：注入脚本每 1.5s 在导航中生成快照（折线按 ~20m 抽稀、每步 `endAlong` 换算全程里程+播报文本、站点坐标/标签、`arriveRadius`、语言、静音）落盘 `bris_nav_state`；退后台时服务原生定位投影到路线：距下一步 ≤280m 播报该步文本（每步一次）、到站（≤ arriveRadius 或沿程越过 +100m）播报「已到达 xx」、偏航（>90m 持续 10s）播报提醒（60s 节流）。回前台停服务恢复 H5。整屏地图渲染仍在 H5（彻底版未做）。
+- **P4 原生相机拍照**：`CaptureActivity`（CameraX 预览 + `ImageCapture`，前摄自拍/后摄凭证、闪光灯、常亮）；注入脚本接管 `selfieFile / proofFileCam / cashProofFileCam / undeliverPhotoFile` 的 `click()`，最多边 1600 / JPEG 82 转 dataURL → 页面构造 `File` 写入 `input.files` 并派发 `change`，走 H5 原上传/自拍核实；拒权限或异常回退系统文件选择，用户取消不回退；相册输入（`*Album`）仍走 H5。
+- **P5 弱网写操作可靠队列**：注入脚本包装 `window.fetch`，仅当白名单幂等写请求（`order/undelivered`、`order/arrived`、`session/heartbeat`、`location/track`）网络异常/408/5xx 时镜像入 `OfflineQueue`（SQLite `bris_offline.db`，去重、上限 300、超限丢最旧；H5 自身重试逻辑不变）；后台服务每 8s 用 WebView Cookie 重放，2xx 删除、401 自停、永久 4xx 丢弃、其余下次重试。
 
 ## 网关 URL 受控授权（1.3.0，Android 已实现，需网关侧同步发布）
 
@@ -128,6 +141,7 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.4.0**：原生能力增强 P1–P5。`LocationRelayService` 合并升级为 `CourierGuardService`（`location|dataSync` 前台服务）：后台会话保活心跳 + 按 `refreshSeconds` 轮询 `bundle` 识别新派订单 → 高优先级通知 + 语音（P1）；`TtsEngine` 原生 TTS 接管 `speechSynthesis`（P2）；导航快照 + 原生定位投影的锁屏/后台转向、到站、偏航播报（P3，轻量版）；`CaptureActivity` 原生拍照接管四个拍照输入（P4）；SQLite 离线队列镜像重放幂等写请求（P5）。新增权限 `FOREGROUND_SERVICE_DATA_SYNC`、`CaptureActivity` 组件声明；新增 `scripts/test-native-bridges.mjs`（33 项断言）；iOS 侧更新版本到 1.4.0（build 6）并附 `ios/native-swift-draft/` Swift 草案（未编译，待 Mac 验证）。
 - **1.3.0**：网关 URL 受控「按用户」授权适配。UA 追加 `BRIS-CourierApp/<版本>` 让网关返回脚夫端专用等待页；WebView 接受 Cookie/第三方 Cookie、加载完成与退后台时 `CookieManager.flush()`；网关键 Cookie 按站点镜像到 SharedPreferences 并在启动/加载后回填（已有不覆盖）；iOS 工程版本同步升至 1.3.0（build 5），版本升至 1.3.0（versionCode 5）。
 - **1.2.0**：Android 原生扫码。新增 `ScanActivity`（CameraX + MLKit 离线条码识别，QR/Code39，手电筒补光）与 `MainActivity` 内的 `BrisNativeScan` JS 桥（页面加载后注入，接管 `openScanModal`，结果回传页面 `processScannedCode` 走原取货/接单接口与语音），连续扫码、失败提示、拒权限自动退回 H5 扫码；新增 `scripts/test-native-scan-bridge.mjs` 回归测试；版本升至 1.2.0（versionCode 4 / iOS build 4，iOS 原生扫码页待 Mac 环境补充）。
 - **1.1.0**：驾驶模式后台持续定位。Android 新增 `LocationRelayService`（`location` 前台服务，`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` / `POST_NOTIFICATIONS` 权限，`foregroundServiceType="location"`，常驻通知），App 退到后台且位置共享开启时接手 GPS/网络定位并按 H5 同契约续传轨迹与心跳，回前台即停、避免重复；`MainActivity` 增加 `onPause/onResume` 判定、通知权限申请；`Android 13+` 通知权限。iOS `Info.plist` 补 `UIBackgroundModes=location` 与始终定位说明文案；版本升至 1.1.0（versionCode 3 / iOS build 3）。

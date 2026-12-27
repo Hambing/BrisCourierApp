@@ -4,11 +4,16 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -22,32 +27,38 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 
 public class MainActivity extends BridgeActivity {
 
     private static final int REQ_NATIVE_SCAN = 8802;
+    private static final int REQ_NATIVE_CAMERA = 8803;
     private static volatile boolean scanPending = false;
+    private volatile boolean cameraPending = false;
+    private volatile boolean appInForeground = true;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private TtsEngine fgTts;
 
-    /** Cookie 镜像备份：WebView 的 Cookie 正常由 CookieManager 持久化，这里再按站点把网关授权 Cookie 备份到 SharedPreferences，
-     *  应用升级/WebView 数据被清时在首次加载前回填，配合网关「按用户放行（Cookie 365 天）」实现一次授权长期免等待。 */
+    private static final String PREFS_NAV = "bris_nav_state";
+
     private static final String PREFS_COOKIE_MIRROR = "bris_courier_cookie_mirror";
     private static final String[] KNOWN_COURIER_ORIGINS = new String[] {
         "https://bris.one2free.top",
         "https://bris.happin.me",
         "https://bris.ciggyrepublic01.com"
     };
-    /** 网关 URL 受控按用户模式的 Cookie：访客 ID、放行票据、Bot 挑战票据、脚夫登录会话 */
     private static final String[] MIRROR_COOKIE_PREFIXES = new String[] {
         "__depoter_ua_vid=", "__depoter_ua_pass=", "__depoter_ua_", "__depoter_bot=", "bris_courier="
     };
-    /** UA 追加标识，网关 UrlAccessMiddleware 据此识别脚夫端 App 并用专用等待授权页 */
     private static final String APP_UA_TOKEN = "BRIS-CourierApp";
 
     /**
-     * 注入到脚夫页的原生扫码桥：把页面「扫码取货 / 扫码接单」入口（window.openScanModal）接管为
-     * 原生 ScanActivity（CameraX + MLKit，带手电筒补光），识别结果仍交回页面 processScannedCode
-     * 走原有取货/接单接口与语音播报。原生不可用（拒权限/异常）时自动退回页面自带 H5 扫码。
+     * 注入到脚夫页的原生扫码桥（1.2.0）：接管 window.openScanModal 为原生 ScanActivity，
+     * 识别结果交回页面 processScannedCode；原生不可用（拒权限/异常）时退回 H5 扫码。
      */
     private static final String NATIVE_SCAN_BRIDGE_JS =
         "(function(){try{"
@@ -93,19 +104,164 @@ public class MainActivity extends BridgeActivity {
         + "return 'ok';"
         + "}catch(e){return 'err';}})()";
 
-    /** 壳工程本地启动页（站点 / 界面选择），由 Capacitor 本地服务从 assets/public 提供 */
-    private static final String LOCAL_PICKER_URL = "https://localhost/index.html?picker=1";
+    /**
+     * 注入到脚夫页的原生增强桥（1.4.0）：
+     *  P2 TTS：接管 speechSynthesis.speak/cancel/getVoices → BrisNativeTts（原生 TextToSpeech + AudioFocus），播完回调 onend/onerror。
+     *  P3 导航续播：每 1.5s 生成导航快照（抽稀路线、转向步骤、站点、到达半径、语言、静音）变化才 BrisNativeNav.syncState。
+     *  P4 相机：接管 selfieFile / proofFileCam / cashProofFileCam / undeliverPhotoFile 的 click → BrisNativeCamera，
+     *          回填 File 到 input.files 并派发 change（沿用 H5 原上传/核实逻辑）；拒权限/异常回退系统文件选择。
+     *  P5 离线队列：包装 window.fetch，把幂等写请求（undelivered/arrived/heartbeat/track）网络异常或 5xx/408 时镜像到 BrisNativeQueue。
+     */
+    private static final String NATIVE_ENHANCE_JS =
+        "(function(){try{"
+        + "if(window.__brisNativeEnhanceV1)return 'installed';"
+        + "window.__brisNativeEnhanceV1=true;"
+        + "var out=[];"
+        // ---------- P2: TTS ----------
+        + "try{"
+        + "if(window.BrisNativeTts&&typeof window.BrisNativeTts.speak==='function'&&window.speechSynthesis){"
+        + "var synth=window.speechSynthesis,pending={},seq=0;"
+        + "window.__brisTtsFinish=function(id,ok){var u=pending[id];if(!u)return;delete pending[id];try{"
+        + "var ev={type:ok?'end':'error',utterance:u};"
+        + "if(typeof u.onend==='function'&&ok)u.onend(ev);"
+        + "if(typeof u.onerror==='function'&&!ok)u.onerror(ev);"
+        + "if(typeof u.dispatchEvent==='function'){try{u.dispatchEvent(new Event(ok?'end':'error'));}catch(e){}}"
+        + "}catch(e){}};"
+        + "try{synth.getVoices=function(){return [];};}catch(e){}"
+        + "synth.speak=function(u){if(!u)return;var id=++seq;pending[id]=u;try{"
+        + "if(typeof u.onstart==='function'){try{u.onstart({type:'start',utterance:u});}catch(e){}}"
+        + "window.BrisNativeTts.speak(String(u.text||''),String(u.lang||''),Number(u.rate)||1,u.volume==null?1:Number(u.volume),id);"
+        + "}catch(e){try{delete pending[id];if(typeof u.onerror==='function')u.onerror({type:'error',error:'native-error',utterance:u});}catch(_){}}};"
+        + "synth.cancel=function(){pending={};try{window.BrisNativeTts.stop();}catch(e){}};"
+        + "try{Object.defineProperty(synth,'speaking',{get:function(){return false;},configurable:true});}catch(e){}"
+        + "try{Object.defineProperty(synth,'pending',{get:function(){return false;},configurable:true});}catch(e){}"
+        + "out.push('tts');"
+        + "}"
+        + "}catch(e){}"
+        // ---------- P5: fetch 镜像到原生离线队列 ----------
+        + "try{"
+        + "if(window.BrisNativeQueue&&typeof window.BrisNativeQueue.enqueue==='function'&&!window.__brisFetchWrapped){"
+        + "window.__brisFetchWrapped=true;"
+        + "var origFetch=window.fetch.bind(window);"
+        + "var WRITE_RE=/\\/api\\/courier\\/(order\\/undelivered|order\\/arrived|session\\/heartbeat|location\\/track)$/;"
+        + "var brisMirror=function(u,init){try{"
+        + "var body=init&&init.body;if(typeof body!=='string'||!body)return;"
+        + "var abs=new URL(u,location.href);"
+        + "if(abs.pathname.indexOf('/brisstore/')!==0)return;"
+        + "if(!WRITE_RE.test(abs.pathname))return;"
+        + "window.BrisNativeQueue.enqueue(abs.origin,abs.pathname,body);"
+        + "}catch(e){}};"
+        + "window.fetch=function(input,init){"
+        + "var url=(typeof input==='string')?input:((input&&input.url)||'');"
+        + "var method=String((init&&init.method)||((typeof input!=='string'&&input&&input.method)||'GET')).toUpperCase();"
+        + "var p=origFetch(input,init);"
+        + "try{if(method==='POST'&&WRITE_RE.test(url)){p.then(function(r){if(!r||r.status>=500||r.status===408)brisMirror(url,init);},function(){brisMirror(url,init);});}}catch(e){}"
+        + "return p;};"
+        + "out.push('queue');"
+        + "}"
+        + "}catch(e){}"
+        // ---------- P4: 原生相机拍照 ----------
+        + "try{"
+        + "if(window.BrisNativeCamera&&typeof window.BrisNativeCamera.capture==='function'){"
+        + "var camPending=null;"
+        + "window.__brisNativeCameraCallback=function(ok,dataUrl,reason){var cb=camPending;camPending=null;if(cb)cb({ok:!!ok,dataUrl:dataUrl||'',reason:reason||''});};"
+        + "var CAP_MODES={selfieFile:'selfie',proofFileCam:'photo',cashProofFileCam:'photo',undeliverPhotoFile:'photo'};"
+        + "Object.keys(CAP_MODES).forEach(function(elId){"
+        + "var el=document.getElementById(elId);"
+        + "if(!el||el.__brisNativeCam)return;"
+        + "el.__brisNativeCam=true;"
+        + "var origClick=el.click;"
+        + "el.click=function(){"
+        + "var self=el;"
+        + "camPending=function(res){"
+        + "if(!res.ok){if(res.reason==='denied'||res.reason==='error'||res.reason==='unavailable'){try{origClick.call(self);}catch(e){}}return;}"
+        + "try{"
+        + "var parts=res.dataUrl.split(',');"
+        + "var mime=(parts[0].match(/data:([^;]+)/)||[])[1]||'image/jpeg';"
+        + "var bin=atob(parts[1]||'');"
+        + "var arr=new Uint8Array(bin.length);"
+        + "for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);"
+        + "var fname=(elId==='selfieFile'?'selfie-':'photo-')+Date.now()+'.jpg';"
+        + "var file=new File([arr],fname,{type:mime,lastModified:Date.now()});"
+        + "var dt=new DataTransfer();dt.items.add(file);"
+        + "try{self.files=dt.files;}catch(e){}"
+        + "if(!self.files||!self.files.length){try{Object.defineProperty(self,'files',{value:dt.files,configurable:true});}catch(e){}}"
+        + "self.dispatchEvent(new Event('change',{bubbles:true}));"
+        + "}catch(e){try{origClick.call(self);}catch(_){}}"
+        + "};"
+        + "try{window.BrisNativeCamera.capture(CAP_MODES[elId]);}catch(e){camPending=null;try{origClick.call(el);}catch(_){}}"
+        + "};"
+        + "});"
+        + "out.push('camera');"
+        + "}"
+        + "}catch(e){}"
+        // ---------- P3: 导航快照同步 ----------
+        + "try{"
+        + "if(window.BrisNativeNav&&typeof window.BrisNativeNav.syncState==='function'){"
+        + "var lastNavJson='';"
+        + "var brisNavSnap=function(){try{"
+        + "if(typeof navIsNavigating!=='function'||!navIsNavigating())return {active:false};"
+        + "if(typeof navRoute==='undefined'||!navRoute||typeof navTarget==='undefined'||!navTarget)return {active:false};"
+        + "var coords=navRoute.coords||[];if(coords.length<2)return {active:false};"
+        + "var simp=[],lastLa=null,lastLn=null;"
+        + "for(var i=0;i<coords.length;i++){var c=coords[i];if(!c)continue;var la=Number(c[0]),ln=Number(c[1]);if(!isFinite(la)||!isFinite(ln))continue;"
+        + "if(i===0||i===coords.length-1||lastLa===null||Math.abs(la-lastLa)>0.0002||Math.abs(ln-lastLn)>0.0002){simp.push([Math.round(la*1e6)/1e6,Math.round(ln*1e6)/1e6]);lastLa=la;lastLn=ln;}}"
+        + "if(simp.length<2)return {active:false};"
+        + "var stopAlong=(navRoute.stopAlong||[]).slice();"
+        + "var steps=[];"
+        + "(navRoute.legs||[]).forEach(function(leg,li){"
+        + "var legStart=(li>0&&stopAlong[li-1]!=null)?Number(stopAlong[li-1]):0;"
+        + "(leg.steps||[]).forEach(function(st){"
+        + "if(!st||st.type==='arrive')return;"
+        + "var endAlong=Number(st.endAlong);if(!isFinite(endAlong))return;"
+        + "var txt='';try{txt=String(navStepDisplayText(st)||'');}catch(e){}"
+        + "if(!txt)return;"
+        + "steps.push({along:Math.round(legStart+endAlong),text:txt});"
+        + "});"
+        + "});"
+        + "var stops=[],ss=(navTarget.stops||[]);"
+        + "for(var k=0;k<ss.length;k++){var s=ss[k];if(!s)continue;"
+        + "var sla=Number(s.lat!=null?s.lat:s.destLat),sln=Number(s.lng!=null?s.lng:s.destLng);"
+        + "if(!isFinite(sla)||!isFinite(sln)||(sla===0&&sln===0))continue;"
+        + "var lb='';try{lb=String(navStopLabel(s)||'');}catch(e){}"
+        + "stops.push({lat:sla,lng:sln,label:lb});"
+        + "}"
+        + "var langOut='zh-CN';try{if(R_LANG==='en')langOut='en-AU';else if(R_LANG==='zh-Hant')langOut='zh-TW';}catch(e){}"
+        + "var radius=120;try{if(typeof navArriveRadius==='function')radius=Number(navArriveRadius())||120;}catch(e){}"
+        + "var muted=false;try{muted=!!navMuted;}catch(e){}"
+        + "return {active:true,muted:muted,lang:langOut,arriveRadius:radius,coords:simp,steps:steps.slice(0,400),stops:stops,stopAlong:(stops.length===stopAlong.length?stopAlong:[])};"
+        + "}catch(e){return {active:false};}};"
+        + "var brisNavTick=function(){try{var s=JSON.stringify(brisNavSnap());if(s!==lastNavJson){lastNavJson=s;window.BrisNativeNav.syncState(s);}}catch(e){}};"
+        + "setInterval(brisNavTick,1500);"
+        + "try{window.addEventListener('pagehide',function(){try{lastNavJson='';brisNavTick();}catch(e){}});}catch(e){}"
+        + "brisNavTick();"
+        + "out.push('nav');"
+        + "}"
+        + "}catch(e){}"
+        + "return out.join(',');"
+        + "}catch(e){return 'err';}})()";
 
-    /** 读取脚夫页 localStorage 里「实时位置共享」开关（键 bris_loc_share_on:<花名>，'1' 为开启） */
-    private static final String JS_READ_LOC_SHARE =
-        "(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);" +
-        "if(k&&k.indexOf('bris_loc_share_on:')===0&&localStorage.getItem(k)==='1')return '1';}}catch(e){}return '0';})()";
+    /** 退后台前采集页面状态（P1 基线 / 语言 / 位置共享开关 / 是否导航中），返回 JSON 字符串 */
+    private static final String JS_COLLECT_STATE =
+        "(function(){try{"
+        + "var out={locShare:false,rider:'',assigned:[],lang:'zh-CN',nav:false};"
+        + "try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('bris_loc_share_on:')===0&&localStorage.getItem(k)==='1'){out.locShare=true;}}}catch(e){}"
+        + "try{if(typeof rider!=='undefined'&&rider)out.rider=String(rider);}catch(e){}"
+        + "try{if(typeof orders!=='undefined'&&typeof rider!=='undefined'){out.assigned=orders.filter(function(o){return o&&o.courier===rider&&o.status==='assigned';}).map(function(o){return String(o.id);});}}catch(e){}"
+        + "try{if(typeof R_LANG!=='undefined'){out.lang=R_LANG==='en'?'en-AU':(R_LANG==='zh-Hant'?'zh-TW':'zh-CN');}}catch(e){}"
+        + "try{out.nav=(typeof navIsNavigating==='function')&&!!navIsNavigating();}catch(e){}"
+        + "return JSON.stringify(out);"
+        + "}catch(e){return '{}';}})()";
+
+    private static final String LOCAL_PICKER_URL = "https://localhost/index.html?picker=1";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // 品牌珊瑚红状态栏 + 白色图标
+        fgTts = new TtsEngine(this);
+        fgTts.init();
+
         try {
             getWindow().setStatusBarColor(Color.parseColor("#F36462"));
             WindowInsetsControllerCompat insets =
@@ -114,7 +270,7 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {
         }
 
-        // Android 13+ 后台位置共享需要显示常驻通知，进入时申请通知权限
+        // Android 13+ 前台服务需要显示常驻通知，进入时申请通知权限
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -123,8 +279,6 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {
         }
 
-        // 返回键：优先回退 WebView 历史；已在脚夫页首页时弹出「切换站点 / 退出」菜单
-        // （本回调在插件回调之后注册，OnBackPressedDispatcher 后注册先分发，接管默认行为）
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -137,7 +291,8 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
-        // WebView Cookie 持久化加固：接受 Cookie/第三方 Cookie、追加脚夫端 UA 标识、回填镜像 Cookie
+        // WebView Cookie 持久化加固：接受 Cookie/第三方 Cookie、追加脚夫端 UA 标识、回填镜像 Cookie；
+        // 注册 1.4.0 原生桥：TTS / 相机 / 导航快照 / 离线队列（扫码桥沿用 1.2.0）
         try {
             CookieManager cookieManager = CookieManager.getInstance();
             cookieManager.setAcceptCookie(true);
@@ -146,19 +301,17 @@ public class MainActivity extends BridgeActivity {
                 cookieManager.setAcceptThirdPartyCookies(webView, true);
                 applyCourierUserAgent(webView);
                 restoreMirroredCookies();
-            }
-        } catch (Exception ignored) {
-        }
-
-        // 原生扫码桥：暴露 BrisNativeScan.startScan() 给页面，并在脚夫页加载完成后注入接管脚本
-        try {
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().addJavascriptInterface(new ScanBridge(), "BrisNativeScan");
+                webView.addJavascriptInterface(new ScanBridge(), "BrisNativeScan");
+                webView.addJavascriptInterface(new TtsBridge(), "BrisNativeTts");
+                webView.addJavascriptInterface(new CameraBridge(), "BrisNativeCamera");
+                webView.addJavascriptInterface(new NavBridge(), "BrisNativeNav");
+                webView.addJavascriptInterface(new QueueBridge(), "BrisNativeQueue");
                 getBridge().addWebViewListener(new WebViewListener() {
                     @Override
-                    public void onPageLoaded(WebView webView) {
-                        injectNativeScanBridge(webView);
-                        onCourierPageLoaded(webView);
+                    public void onPageLoaded(WebView wv) {
+                        injectNativeScanBridge(wv);
+                        injectEnhanceBridge(wv);
+                        onCourierPageLoaded(wv);
                     }
                 });
             }
@@ -210,7 +363,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    /** 脚夫页加载完成：立即落盘 Cookie，并把网关授权 Cookie 镜像到 SharedPreferences。 */
     private void onCourierPageLoaded(WebView webView) {
         try {
             if (webView == null) return;
@@ -250,7 +402,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    /** 把镜像 Cookie 回填进 CookieManager（已有同名 Cookie 时不覆盖，服务端是权威）；启动后与页面加载后各补一次。 */
     private void restoreMirroredCookies() {
         try {
             SharedPreferences sp = getSharedPreferences(PREFS_COOKIE_MIRROR, MODE_PRIVATE);
@@ -275,10 +426,12 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // ---------- 生命周期：前后台切换 ----------
+
     @Override
     public void onPause() {
         super.onPause();
-        // 退后台前把 Cookie（含网关放行票据）落盘并镜像，避免进程被回收后丢授权
+        appInForeground = false;
         try {
             WebView webView = getBridge() != null ? getBridge().getWebView() : null;
             if (webView != null) {
@@ -290,8 +443,8 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {
         }
         flushCookies();
-        // 即将退到后台：如果脚夫页已开启「实时位置共享」且会话有效，交给前台服务继续上报
-        maybeStartLocationRelay();
+        // 延迟 700ms 再判断：扫码页/拍照页覆盖 MainActivity 也会触发 onPause，此时 App 仍在用，不应启动守护
+        uiHandler.postDelayed(this::maybeStartGuard, 700);
     }
 
     @Override
@@ -300,7 +453,75 @@ public class MainActivity extends BridgeActivity {
         flushCookies();
     }
 
-    // ---------- 原生扫码 ----------
+    @Override
+    public void onResume() {
+        super.onResume();
+        appInForeground = true;
+        // 回到前台：停掉后台守护，恢复 H5 自己轮询 / 定位 / 语音
+        try {
+            stopService(new Intent(this, CourierGuardService.class));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void maybeStartGuard() {
+        if (appInForeground || isFinishing() || isDestroyed()) return;
+        if (cameraPending || scanPending) return;
+        try {
+            if (getBridge() == null) return;
+            WebView webView = getBridge().getWebView();
+            if (webView == null) return;
+            String url = webView.getUrl();
+            if (TextUtils.isEmpty(url) || !url.startsWith("https://")) return;
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            String path = uri.getPath();
+            if (host == null || "localhost".equals(host) || path == null || !path.startsWith("/brisstore/courier")) return;
+            String origin = originOf(url);
+            if (origin == null) return;
+            String cookie = CookieManager.getInstance().getCookie(origin);
+            if (cookie == null || !cookie.contains("bris_courier=")) return;
+            webView.evaluateJavascript(JS_COLLECT_STATE, value -> {
+                if (appInForeground || isFinishing() || isDestroyed()) return;
+                try {
+                    JSONObject st = new JSONObject("{}");
+                    if (value != null && !"null".equals(value) && value.length() > 2) {
+                        String raw = new JSONArray("[" + value + "]").getString(0);
+                        st = new JSONObject(raw);
+                    }
+                    startGuard(origin, st);
+                } catch (Exception e) {
+                    try {
+                        startGuard(origin, new JSONObject());
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void startGuard(String origin, JSONObject st) {
+        if (appInForeground || isFinishing() || isDestroyed()) return;
+        try {
+            Intent i = new Intent(this, CourierGuardService.class);
+            i.putExtra(CourierGuardService.EXTRA_BASE_URL, origin);
+            i.putExtra(CourierGuardService.EXTRA_LOC_SHARE, st.optBoolean("locShare", false));
+            i.putExtra(CourierGuardService.EXTRA_LANG, st.optString("lang", "zh-CN"));
+            i.putExtra(CourierGuardService.EXTRA_RIDER, st.optString("rider", ""));
+            i.putExtra(CourierGuardService.EXTRA_NAV_ACTIVE, st.optBoolean("nav", false));
+            JSONArray assigned = st.optJSONArray("assigned");
+            if (assigned != null) i.putExtra(CourierGuardService.EXTRA_ASSIGNED, assigned.toString());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------- 原生扫码（1.2.0） ----------
 
     public class ScanBridge {
         @JavascriptInterface
@@ -321,6 +542,18 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void injectEnhanceBridge(WebView webView) {
+        try {
+            if (webView == null) return;
+            String url = webView.getUrl();
+            if (TextUtils.isEmpty(url) || !url.startsWith("https://")) return;
+            String path = Uri.parse(url).getPath();
+            if (path == null || !path.startsWith("/brisstore/courier")) return;
+            webView.evaluateJavascript(NATIVE_ENHANCE_JS, null);
+        } catch (Exception ignored) {
+        }
+    }
+
     private void launchNativeScan() {
         if (isFinishing() || isDestroyed()) {
             deliverScanResult(false, "", "error");
@@ -336,24 +569,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_NATIVE_SCAN) return;
-        scanPending = false;
-        boolean ok = false;
-        String code = "";
-        String reason = "canceled";
-        if (data != null && data.hasExtra(ScanActivity.EXTRA_OK)) {
-            ok = data.getBooleanExtra(ScanActivity.EXTRA_OK, false);
-            String c = data.getStringExtra(ScanActivity.EXTRA_CODE);
-            String r = data.getStringExtra(ScanActivity.EXTRA_REASON);
-            if (c != null) code = c;
-            if (r != null) reason = r;
-        }
-        deliverScanResult(ok, code, reason);
-    }
-
     private void deliverScanResult(boolean ok, String code, String reason) {
         try {
             WebView webView = getBridge() != null ? getBridge().getWebView() : null;
@@ -365,57 +580,174 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        // 回到前台：停掉原生续传，由脚夫页 H5 恢复自行上报
-        stopLocationRelay();
+    // ---------- 原生语音（P2） ----------
+
+    public class TtsBridge {
+        @JavascriptInterface
+        public void speak(String text, String lang, float rate, float volume, int id) {
+            final String t = text == null ? "" : text;
+            final String l = lang == null ? "" : lang;
+            fgTts.speak(t, l, rate, volume, ok -> uiHandler.post(() -> deliverTtsDone(id, ok)));
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            fgTts.stop();
+        }
     }
 
-    private void maybeStartLocationRelay() {
+    private void deliverTtsDone(int id, boolean ok) {
         try {
-            if (getBridge() == null) return;
-            WebView webView = getBridge().getWebView();
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
             if (webView == null) return;
-            String url = webView.getUrl();
-            if (TextUtils.isEmpty(url) || !url.startsWith("https://")) return;
-            Uri uri = Uri.parse(url);
-            String host = uri.getHost();
-            String path = uri.getPath();
-            if (host == null || "localhost".equals(host) || path == null || !path.startsWith("/brisstore/courier")) return;
-            String authority = uri.getEncodedAuthority();
-            if (authority == null) return;
-            String origin = uri.getScheme() + "://" + authority;
-            // 没有正式脚夫会话（未登录/已退出/被顶号）就不续传
-            String cookie = CookieManager.getInstance().getCookie(origin);
-            if (cookie == null || !cookie.contains("bris_courier=")) return;
-            webView.evaluateJavascript(JS_READ_LOC_SHARE, value -> {
-                if (value != null && value.contains("1")) {
-                    startLocationRelay(origin);
-                }
-            });
+            webView.evaluateJavascript("window.__brisTtsFinish && window.__brisTtsFinish(" + id + "," + (ok ? "true" : "false") + ")", null);
         } catch (Exception ignored) {
         }
     }
 
-    private void startLocationRelay(String origin) {
-        if (isFinishing() || isDestroyed()) return;
+    // ---------- 原生相机（P4） ----------
+
+    public class CameraBridge {
+        @JavascriptInterface
+        public void capture(String mode) {
+            final String m = mode == null ? "photo" : mode;
+            runOnUiThread(() -> launchNativeCamera(m));
+        }
+    }
+
+    private void launchNativeCamera(String mode) {
+        if (isFinishing() || isDestroyed()) {
+            deliverCameraResult(false, "", "error");
+            return;
+        }
+        if (cameraPending) return;
+        cameraPending = true;
         try {
-            Intent i = new Intent(this, LocationRelayService.class).putExtra(LocationRelayService.EXTRA_BASE_URL, origin);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(i);
-            } else {
-                startService(i);
+            Intent i = new Intent(this, CaptureActivity.class);
+            i.putExtra(CaptureActivity.EXTRA_MODE, "selfie".equals(mode) ? "selfie" : "photo");
+            startActivityForResult(i, REQ_NATIVE_CAMERA);
+        } catch (Exception e) {
+            cameraPending = false;
+            deliverCameraResult(false, "", "error");
+        }
+    }
+
+    private void deliverCameraResult(boolean ok, String dataUrl, String reason) {
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            String js = "window.__brisNativeCameraCallback && window.__brisNativeCameraCallback("
+                + (ok ? "true" : "false") + "," + JSONObject.quote(dataUrl == null ? "" : dataUrl)
+                + "," + JSONObject.quote(reason == null ? "" : reason) + ")";
+            webView.evaluateJavascript(js, null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 拍照结果压缩：最长边 1600、JPEG 82，转 base64 dataURL */
+    private static String encodeCapturedFile(String path) {
+        try {
+            if (TextUtils.isEmpty(path)) return "";
+            File f = new File(path);
+            if (!f.exists() || f.length() <= 0) return "";
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            int w = bounds.outWidth, h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return "";
+            int maxDim = Math.max(w, h), sample = 1;
+            while (maxDim / sample > 1600) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeFile(path, opts);
+            if (bmp == null) return "";
+            int bw = bmp.getWidth(), bh = bmp.getHeight(), bm = Math.max(bw, bh);
+            if (bm > 1600) {
+                float sc = 1600f / bm;
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bw * sc)), Math.max(1, Math.round(bh * sc)), true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled;
             }
-        } catch (Exception ignored) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+            bmp.recycle();
+            byte[] bytes = bos.toByteArray();
+            try {
+                f.delete();
+            } catch (Exception ignored) {
+            }
+            return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
         }
     }
 
-    private void stopLocationRelay() {
-        try {
-            stopService(new Intent(this, LocationRelayService.class));
-        } catch (Exception ignored) {
+    // ---------- 导航快照（P3）/ 离线队列（P5）桥 ----------
+
+    public class NavBridge {
+        @JavascriptInterface
+        public void syncState(String json) {
+            try {
+                getSharedPreferences(PREFS_NAV, MODE_PRIVATE).edit().putString("json", json == null ? "" : json).apply();
+            } catch (Exception ignored) {
+            }
         }
+    }
+
+    public class QueueBridge {
+        @JavascriptInterface
+        public void enqueue(String origin, String path, String body) {
+            try {
+                if (TextUtils.isEmpty(origin) || TextUtils.isEmpty(path) || TextUtils.isEmpty(body)) return;
+                if (body.length() > 262144) return;
+                OfflineQueue.get(MainActivity.this).enqueue(origin, path, body);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_NATIVE_SCAN) {
+            scanPending = false;
+            boolean ok = false;
+            String code = "", reason = "canceled";
+            if (data != null && data.hasExtra(ScanActivity.EXTRA_OK)) {
+                ok = data.getBooleanExtra(ScanActivity.EXTRA_OK, false);
+                String c = data.getStringExtra(ScanActivity.EXTRA_CODE);
+                String r = data.getStringExtra(ScanActivity.EXTRA_REASON);
+                if (c != null) code = c;
+                if (r != null) reason = r;
+            }
+            deliverScanResult(ok, code, reason);
+            return;
+        }
+        if (requestCode == REQ_NATIVE_CAMERA) {
+            cameraPending = false;
+            boolean ok = false;
+            String path = "", reason = "canceled";
+            if (data != null && data.hasExtra(CaptureActivity.EXTRA_OK)) {
+                ok = data.getBooleanExtra(CaptureActivity.EXTRA_OK, false);
+                String p = data.getStringExtra(CaptureActivity.EXTRA_PATH);
+                String r = data.getStringExtra(CaptureActivity.EXTRA_REASON);
+                if (p != null) path = p;
+                if (r != null) reason = r;
+            }
+            if (ok && !TextUtils.isEmpty(path)) {
+                final String finalPath = path;
+                new Thread(() -> {
+                    String dataUrl = encodeCapturedFile(finalPath);
+                    runOnUiThread(() -> {
+                        if (TextUtils.isEmpty(dataUrl)) deliverCameraResult(false, "", "error");
+                        else deliverCameraResult(true, dataUrl, "");
+                    });
+                }).start();
+            } else {
+                deliverCameraResult(false, "", TextUtils.isEmpty(reason) ? "canceled" : reason);
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     private void showRootMenu(WebView webView) {
@@ -431,5 +763,14 @@ public class MainActivity extends BridgeActivity {
             .setNeutralButton("退出", (dialog, which) -> finish())
             .setNegativeButton("取消", null)
             .show();
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (fgTts != null) fgTts.shutdown();
+        } catch (Exception ignored) {
+        }
+        super.onDestroy();
     }
 }

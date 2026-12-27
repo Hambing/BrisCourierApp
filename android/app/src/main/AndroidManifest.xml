@@ -29,10 +29,19 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout"
             android:theme="@style/AppTheme.NoActionBar" />
 
-        <service
-            android:name=".LocationRelayService"
+        <!-- 原生相机拍照页（P4）：凭证 / 自拍核实 / 未送达照片 -->
+        <activity
+            android:name=".CaptureActivity"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout"
+            android:theme="@style/AppTheme.NoActionBar" />
+
+        <!-- 后台守护服务（1.4.0）：保活心跳+新单轮询通知(dataSync) / 驾驶模式位置续传与导航续播(location) -->
+        <service
+            android:name=".CourierGuardService"
+            android:exported="false"
+            android:foregroundServiceType="location|dataSync" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -57,6 +66,8 @@
     <!-- 驾驶模式后台位置续传：location 类型前台服务 + 常驻通知（Android 13+ 需通知权限，Android 14+ 需 FOREGROUND_SERVICE_LOCATION） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 1.4.0：后台保活轮询新单（dataSync 类型前台服务，Android 14+ 需单独权限） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
