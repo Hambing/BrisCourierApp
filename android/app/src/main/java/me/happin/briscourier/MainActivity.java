@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
@@ -18,8 +19,63 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
+
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+
+    private static final int REQ_NATIVE_SCAN = 8802;
+    private static volatile boolean scanPending = false;
+
+    /**
+     * 注入到脚夫页的原生扫码桥：把页面「扫码取货 / 扫码接单」入口（window.openScanModal）接管为
+     * 原生 ScanActivity（CameraX + MLKit，带手电筒补光），识别结果仍交回页面 processScannedCode
+     * 走原有取货/接单接口与语音播报。原生不可用（拒权限/异常）时自动退回页面自带 H5 扫码。
+     */
+    private static final String NATIVE_SCAN_BRIDGE_JS =
+        "(function(){try{"
+        + "var n=window.BrisNativeScan;"
+        + "if(!n||typeof n.startScan!=='function')return 'no-native';"
+        + "if(typeof window.openScanModal!=='function'||typeof window.processScannedCode!=='function')return 'no-page';"
+        + "if(window.__brisNativeScanInstalled)return 'installed';"
+        + "window.__brisNativeScanInstalled=true;"
+        + "window.__brisOrigOpenScanModal=window.openScanModal;"
+        + "var pending=null;"
+        + "window.__brisNativeScanCallback=function(ok,code,reason){var r=pending;pending=null;if(r)r({ok:!!ok,code:code||'',reason:reason||''});};"
+        + "function req(){return new Promise(function(resolve){pending=resolve;try{n.startScan();}catch(e){pending=null;resolve({ok:false,code:'',reason:'error'});}});}"
+        + "function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}"
+        + "window.openScanModal=function(){"
+        + "if(window.__brisNativeScanRunning)return;"
+        + "window.__brisNativeScanRunning=true;"
+        + "(async function(){"
+        + "var pickedAny=false,fallback=false;"
+        + "try{"
+        + "try{scanSessionPicked=new Set();scanLastText='';scanLastAt=0;scanPickLock=false;}catch(e){}"
+        + "try{scanVoiceStop();scanVoiceWarmup();}catch(e){}"
+        + "while(true){"
+        + "var res=await req();"
+        + "if(!res.ok){if(res.reason==='denied'||res.reason==='error'||res.reason==='unavailable')fallback=true;break;}"
+        + "var before=scanSessionPicked.size;"
+        + "try{await processScannedCode(res.code,false);}catch(e){}"
+        + "var after=scanSessionPicked.size;"
+        + "var el=document.getElementById('scanResult');"
+        + "var msg=el?String(el.textContent||'').trim():'';"
+        + "if(after>before){pickedAny=true;try{toast(msg||res.code);}catch(e){}await sleep(900);continue;}"
+        + "try{window.alert(msg||('扫码未完成：'+res.code));}catch(e){}"
+        + "break;"
+        + "}"
+        + "}catch(e){try{window.alert('扫码异常：'+((e&&e.message)||e));}catch(_){}"
+        + "}finally{window.__brisNativeScanRunning=false;}"
+        + "if(fallback){try{return window.__brisOrigOpenScanModal.call(window);}catch(e){}return;}"
+        + "if(pickedAny){"
+        + "try{await loadAll();renderApp();lastTaskSnapshot=taskSnapshot();scheduleRefresh();}catch(e){}"
+        + "try{toast(rt('本次已扫 '+scanSessionPicked.size+' 包','本次已掃 '+scanSessionPicked.size+' 包','Scanned '+scanSessionPicked.size+' package(s)'));}catch(e){}"
+        + "}"
+        + "})();"
+        + "};"
+        + "return 'ok';"
+        + "}catch(e){return 'err';}})()";
 
     /** 壳工程本地启动页（站点 / 界面选择），由 Capacitor 本地服务从 assets/public 提供 */
     private static final String LOCAL_PICKER_URL = "https://localhost/index.html?picker=1";
@@ -64,6 +120,20 @@ public class MainActivity extends BridgeActivity {
                 showRootMenu(webView);
             }
         });
+
+        // 原生扫码桥：暴露 BrisNativeScan.startScan() 给页面，并在脚夫页加载完成后注入接管脚本
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().addJavascriptInterface(new ScanBridge(), "BrisNativeScan");
+                getBridge().addWebViewListener(new WebViewListener() {
+                    @Override
+                    public void onPageLoaded(WebView webView) {
+                        injectNativeScanBridge(webView);
+                    }
+                });
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -71,6 +141,71 @@ public class MainActivity extends BridgeActivity {
         super.onPause();
         // 即将退到后台：如果脚夫页已开启「实时位置共享」且会话有效，交给前台服务继续上报
         maybeStartLocationRelay();
+    }
+
+    // ---------- 原生扫码 ----------
+
+    public class ScanBridge {
+        @JavascriptInterface
+        public void startScan() {
+            runOnUiThread(MainActivity.this::launchNativeScan);
+        }
+    }
+
+    private void injectNativeScanBridge(WebView webView) {
+        try {
+            if (webView == null) return;
+            String url = webView.getUrl();
+            if (TextUtils.isEmpty(url) || !url.startsWith("https://")) return;
+            String path = Uri.parse(url).getPath();
+            if (path == null || !path.startsWith("/brisstore/courier")) return;
+            webView.evaluateJavascript(NATIVE_SCAN_BRIDGE_JS, null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void launchNativeScan() {
+        if (isFinishing() || isDestroyed()) {
+            deliverScanResult(false, "", "error");
+            return;
+        }
+        if (scanPending) return;
+        scanPending = true;
+        try {
+            startActivityForResult(new Intent(this, ScanActivity.class), REQ_NATIVE_SCAN);
+        } catch (Exception e) {
+            scanPending = false;
+            deliverScanResult(false, "", "error");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_NATIVE_SCAN) return;
+        scanPending = false;
+        boolean ok = false;
+        String code = "";
+        String reason = "canceled";
+        if (data != null && data.hasExtra(ScanActivity.EXTRA_OK)) {
+            ok = data.getBooleanExtra(ScanActivity.EXTRA_OK, false);
+            String c = data.getStringExtra(ScanActivity.EXTRA_CODE);
+            String r = data.getStringExtra(ScanActivity.EXTRA_REASON);
+            if (c != null) code = c;
+            if (r != null) reason = r;
+        }
+        deliverScanResult(ok, code, reason);
+    }
+
+    private void deliverScanResult(boolean ok, String code, String reason) {
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            String js = "window.__brisNativeScanCallback && window.__brisNativeScanCallback("
+                + (ok ? "true" : "false") + "," + JSONObject.quote(code) + "," + JSONObject.quote(reason) + ")";
+            webView.evaluateJavascript(js, null);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override

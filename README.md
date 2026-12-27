@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.1.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.2.0`
 
 ## 目录结构
 
@@ -12,7 +12,8 @@
 |---|---|
 | `www/index.html` | 壳的本地启动页：选择站点 + 界面主题（品牌新版 / 经典版），选中后记住并跳转远端脚夫页 |
 | `capacitor.config.json` | Capacitor 配置：appId、appName、`server.allowNavigation`（限定 3 个站点域名及子域留在 App 内，其它链接如 wa.me / Google Maps 交系统浏览器） |
-| `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单与后台续传判定；`LocationRelayService` 驾驶模式后台位置续传） |
+| `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单、后台续传判定与原生扫码 JS 桥；`LocationRelayService` 驾驶模式后台位置续传；`ScanActivity` 原生扫码） |
+| `scripts/test-native-scan-bridge.mjs` | 原生扫码桥回归测试（提取 MainActivity 注入脚本，模拟两包成功/取消/拒权限回退/失败提示），`npm run test:scan-bridge` |
 | `android/keystore/`、`android/keystore.properties` | Android 发布签名证书与密码（**务必备份，丢失后无法覆盖升级，切勿外传**） |
 | `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案、`UIBackgroundModes=location` 后台定位声明、`ITSAppUsesNonExemptEncryption=false`） |
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
@@ -30,6 +31,14 @@
    - 扫码取货 / 自拍核实 / 签收拍照：`getUserMedia` → Capacitor 自动请求相机权限（页面自带 BarcodeDetector 优先、ZXing 兜底）
    - 路线导航 / 实时位置共享：`navigator.geolocation` → 首次使用弹系统定位授权
    - 震动提示、语音播报（speechSynthesis）、全屏导航、MapLibre WebGL 均可用
+
+## 原生扫码（1.2.0，Android 已实现）
+
+- 页面侧零改动：App 在脚夫页（`/brisstore/courier/...`）加载完成后注入桥接脚本，把页面「📷 扫码取货 / 扫码接单」入口（`window.openScanModal`）接管为原生扫码页 `ScanActivity`。
+- 原生扫码页：CameraX 后置预览 + MLKit 条码识别（`com.google.mlkit:barcode-scanning` 自带离线模型，不依赖 Google Play 服务），识别 QR 码 / Code39（与页面一致）；底部大按钮开关手电筒补光，左上角「关闭」结束；全屏竖屏、常亮。
+- 识别到包裹号后交回页面 `processScannedCode(code)`，仍走原有 `/api/courier/package/pickup` 取货/接单接口与语音播报、震动、清单刷新；成功一包后自动再次唤起原生扫码连续扫下一包（间隔约 0.9 秒留出播报）；扫到无效/重复包裹时弹出页面返回的提示并结束，由司机重新点扫码；点「关闭」结束并提示「本次已扫 N 包」。
+- 回退：原生相机权限被拒或扫码页异常时，自动退回页面自带的 H5 扫码（BarcodeDetector / ZXing），不影响原有流程。
+- 说明：仅 Android 侧有原生扫码页；iOS 需在 Mac 上另行补 Swift 版本（当前 iOS 仍用页面 H5 扫码）。APK 体积因 CameraX + MLKit 离线模型从 6.29 MB 增至 16.98 MB。
 
 ## 驾驶模式：后台持续定位（1.1.0，Android 已实现）
 
@@ -110,6 +119,7 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.2.0**：Android 原生扫码。新增 `ScanActivity`（CameraX + MLKit 离线条码识别，QR/Code39，手电筒补光）与 `MainActivity` 内的 `BrisNativeScan` JS 桥（页面加载后注入，接管 `openScanModal`，结果回传页面 `processScannedCode` 走原取货/接单接口与语音），连续扫码、失败提示、拒权限自动退回 H5 扫码；新增 `scripts/test-native-scan-bridge.mjs` 回归测试；版本升至 1.2.0（versionCode 4 / iOS build 4，iOS 原生扫码页待 Mac 环境补充）。
 - **1.1.0**：驾驶模式后台持续定位。Android 新增 `LocationRelayService`（`location` 前台服务，`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` / `POST_NOTIFICATIONS` 权限，`foregroundServiceType="location"`，常驻通知），App 退到后台且位置共享开启时接手 GPS/网络定位并按 H5 同契约续传轨迹与心跳，回前台即停、避免重复；`MainActivity` 增加 `onPause/onResume` 判定、通知权限申请；`Android 13+` 通知权限。iOS `Info.plist` 补 `UIBackgroundModes=location` 与始终定位说明文案；版本升至 1.1.0（versionCode 3 / iOS build 3）。
 - **1.0.1**：修复启动页点「进入脚夫端」「切换站点」没有反应——按钮原先用内联 `onclick` 调用闭包内的函数，导致 `ReferenceError`；改为在 `boot()` 里用 `onclick` 属性绑定，补「正在进入…」按钮反馈与地址无效提示、切换站点时补渲染站点卡片/主题预选。新增 `scripts/test-launcher.mjs` 回归测试。
 - **1.0.0**：首个壳版本。站点选择启动页、三站点白名单、courier2 / courier 双界面入口、Android 相机/定位/震动权限与返回键站点切换菜单、品牌图标与启动图、签名 Release APK、iOS 工程与 TestFlight 云构建配置。
