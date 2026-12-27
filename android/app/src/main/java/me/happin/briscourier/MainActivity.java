@@ -2,6 +2,7 @@ package me.happin.briscourier;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -27,6 +28,21 @@ public class MainActivity extends BridgeActivity {
 
     private static final int REQ_NATIVE_SCAN = 8802;
     private static volatile boolean scanPending = false;
+
+    /** Cookie 镜像备份：WebView 的 Cookie 正常由 CookieManager 持久化，这里再按站点把网关授权 Cookie 备份到 SharedPreferences，
+     *  应用升级/WebView 数据被清时在首次加载前回填，配合网关「按用户放行（Cookie 365 天）」实现一次授权长期免等待。 */
+    private static final String PREFS_COOKIE_MIRROR = "bris_courier_cookie_mirror";
+    private static final String[] KNOWN_COURIER_ORIGINS = new String[] {
+        "https://bris.one2free.top",
+        "https://bris.happin.me",
+        "https://bris.ciggyrepublic01.com"
+    };
+    /** 网关 URL 受控按用户模式的 Cookie：访客 ID、放行票据、Bot 挑战票据、脚夫登录会话 */
+    private static final String[] MIRROR_COOKIE_PREFIXES = new String[] {
+        "__depoter_ua_vid=", "__depoter_ua_pass=", "__depoter_ua_", "__depoter_bot=", "bris_courier="
+    };
+    /** UA 追加标识，网关 UrlAccessMiddleware 据此识别脚夫端 App 并用专用等待授权页 */
+    private static final String APP_UA_TOKEN = "BRIS-CourierApp";
 
     /**
      * 注入到脚夫页的原生扫码桥：把页面「扫码取货 / 扫码接单」入口（window.openScanModal）接管为
@@ -121,6 +137,19 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
+        // WebView Cookie 持久化加固：接受 Cookie/第三方 Cookie、追加脚夫端 UA 标识、回填镜像 Cookie
+        try {
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView != null) {
+                cookieManager.setAcceptThirdPartyCookies(webView, true);
+                applyCourierUserAgent(webView);
+                restoreMirroredCookies();
+            }
+        } catch (Exception ignored) {
+        }
+
         // 原生扫码桥：暴露 BrisNativeScan.startScan() 给页面，并在脚夫页加载完成后注入接管脚本
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
@@ -129,6 +158,7 @@ public class MainActivity extends BridgeActivity {
                     @Override
                     public void onPageLoaded(WebView webView) {
                         injectNativeScanBridge(webView);
+                        onCourierPageLoaded(webView);
                     }
                 });
             }
@@ -136,11 +166,138 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // ---------- Cookie 持久化 / UA 标识 ----------
+
+    private String appVersionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null ? "" : v;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void applyCourierUserAgent(WebView webView) {
+        try {
+            if (webView == null) return;
+            String ua = webView.getSettings().getUserAgentString();
+            if (ua == null) ua = "";
+            if (ua.contains(APP_UA_TOKEN)) return;
+            String version = appVersionName();
+            String token = APP_UA_TOKEN + (TextUtils.isEmpty(version) ? "" : "/" + version);
+            webView.getSettings().setUserAgentString(ua + " " + token);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void flushCookies() {
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String originOf(String url) {
+        try {
+            if (TextUtils.isEmpty(url) || !url.startsWith("https://")) return null;
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            String authority = uri.getEncodedAuthority();
+            if (host == null || "localhost".equals(host) || authority == null) return null;
+            return uri.getScheme() + "://" + authority;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 脚夫页加载完成：立即落盘 Cookie，并把网关授权 Cookie 镜像到 SharedPreferences。 */
+    private void onCourierPageLoaded(WebView webView) {
+        try {
+            if (webView == null) return;
+            String url = webView.getUrl();
+            if (TextUtils.isEmpty(url)) return;
+            String origin = originOf(url);
+            String path = Uri.parse(url).getPath();
+            if (origin != null && path != null && path.startsWith("/brisstore/courier")) {
+                mirrorCookies(origin);
+            }
+            flushCookies();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void mirrorCookies(String origin) {
+        try {
+            if (TextUtils.isEmpty(origin)) return;
+            String all = CookieManager.getInstance().getCookie(origin);
+            if (TextUtils.isEmpty(all)) return;
+            StringBuilder keep = new StringBuilder();
+            for (String part : all.split(";")) {
+                String pair = part.trim();
+                if (pair.isEmpty()) continue;
+                for (String prefix : MIRROR_COOKIE_PREFIXES) {
+                    if (pair.startsWith(prefix)) {
+                        if (keep.length() > 0) keep.append("; ");
+                        keep.append(pair);
+                        break;
+                    }
+                }
+            }
+            if (keep.length() == 0) return;
+            SharedPreferences sp = getSharedPreferences(PREFS_COOKIE_MIRROR, MODE_PRIVATE);
+            sp.edit().putString(origin, keep.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 把镜像 Cookie 回填进 CookieManager（已有同名 Cookie 时不覆盖，服务端是权威）；启动后与页面加载后各补一次。 */
+    private void restoreMirroredCookies() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREFS_COOKIE_MIRROR, MODE_PRIVATE);
+            CookieManager cm = CookieManager.getInstance();
+            boolean changed = false;
+            for (String origin : KNOWN_COURIER_ORIGINS) {
+                String saved = sp.getString(origin, null);
+                if (TextUtils.isEmpty(saved)) continue;
+                String existing = cm.getCookie(origin);
+                for (String part : saved.split(";")) {
+                    String pair = part.trim();
+                    int eq = pair.indexOf('=');
+                    if (eq <= 0) continue;
+                    String name = pair.substring(0, eq);
+                    if (!TextUtils.isEmpty(existing) && existing.contains(name + "=")) continue;
+                    cm.setCookie(origin, pair + "; Path=/; Secure");
+                    changed = true;
+                }
+            }
+            if (changed) cm.flush();
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public void onPause() {
         super.onPause();
+        // 退后台前把 Cookie（含网关放行票据）落盘并镜像，避免进程被回收后丢授权
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView != null) {
+                String url = webView.getUrl();
+                String origin = originOf(url);
+                String path = url != null ? Uri.parse(url).getPath() : null;
+                if (origin != null && path != null && path.startsWith("/brisstore/courier")) mirrorCookies(origin);
+            }
+        } catch (Exception ignored) {
+        }
+        flushCookies();
         // 即将退到后台：如果脚夫页已开启「实时位置共享」且会话有效，交给前台服务继续上报
         maybeStartLocationRelay();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        flushCookies();
     }
 
     // ---------- 原生扫码 ----------

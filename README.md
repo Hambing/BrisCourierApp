@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.2.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.3.0`
 
 ## 目录结构
 
@@ -31,6 +31,15 @@
    - 扫码取货 / 自拍核实 / 签收拍照：`getUserMedia` → Capacitor 自动请求相机权限（页面自带 BarcodeDetector 优先、ZXing 兜底）
    - 路线导航 / 实时位置共享：`navigator.geolocation` → 首次使用弹系统定位授权
    - 震动提示、语音播报（speechSynthesis）、全屏导航、MapLibre WebGL 均可用
+
+## 网关 URL 受控授权（1.3.0，Android 已实现，需网关侧同步发布）
+
+配合 Depoter.Gateway「URL 受控访问 → 按用户（AuthMode=user）」使用：三个站点在网关后台建规则（Host=站点域名，PathPrefix=`/brisstore`，认证方式=按用户）后，新装 App 首次打开会停在网关的脚夫端等待授权页，管理员放行后自动进入，Cookie 在本地长期保留（默认 365 天），之后直接进入。
+
+- **UA 标识**：`MainActivity` 在 WebView 默认 UA 后追加 `BRIS-CourierApp/<版本>`；网关 `UrlAccessMiddleware` 据此（或脚夫端路径 `/brisstore/courier`）返回专用等待页 `url-access-courier.html`（大号参考码一键复制、司机姓名/工号提交、4 秒轮询自动进入）。
+- **Cookie 接受策略**：启动时 `CookieManager.setAcceptCookie(true)` + `setAcceptThirdPartyCookies(webView, true)`，并在页面加载完成、`onPause`、`onStop` 时调用 `CookieManager.flush()` 立即落盘。
+- **镜像备份/回填**：脚夫页加载完成及退后台时，把 `__depoter_ua_vid` / `__depoter_ua_pass` / `__depoter_bot` / `bris_courier` 等 Cookie 按站点镜像到 `SharedPreferences(bris_courier_cookie_mirror)`；启动时与加载后对三个已知站点回填缺失的同名 Cookie（已有不覆盖，服务端放行/撤销仍为权威）。应用覆盖升级或 WebView 数据被清理后也能凭镜像免重新等待（前提：网关放行未过期/未撤销）。
+- **后台定位续传**：`LocationRelayService` 仍从 `CookieManager` 取 Cookie，镜像与落盘加固同样让后台续传在进程重建后拿到有效会话。
 
 ## 原生扫码（1.2.0，Android 已实现）
 
@@ -119,6 +128,7 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.3.0**：网关 URL 受控「按用户」授权适配。UA 追加 `BRIS-CourierApp/<版本>` 让网关返回脚夫端专用等待页；WebView 接受 Cookie/第三方 Cookie、加载完成与退后台时 `CookieManager.flush()`；网关键 Cookie 按站点镜像到 SharedPreferences 并在启动/加载后回填（已有不覆盖）；iOS 工程版本同步升至 1.3.0（build 5），版本升至 1.3.0（versionCode 5）。
 - **1.2.0**：Android 原生扫码。新增 `ScanActivity`（CameraX + MLKit 离线条码识别，QR/Code39，手电筒补光）与 `MainActivity` 内的 `BrisNativeScan` JS 桥（页面加载后注入，接管 `openScanModal`，结果回传页面 `processScannedCode` 走原取货/接单接口与语音），连续扫码、失败提示、拒权限自动退回 H5 扫码；新增 `scripts/test-native-scan-bridge.mjs` 回归测试；版本升至 1.2.0（versionCode 4 / iOS build 4，iOS 原生扫码页待 Mac 环境补充）。
 - **1.1.0**：驾驶模式后台持续定位。Android 新增 `LocationRelayService`（`location` 前台服务，`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` / `POST_NOTIFICATIONS` 权限，`foregroundServiceType="location"`，常驻通知），App 退到后台且位置共享开启时接手 GPS/网络定位并按 H5 同契约续传轨迹与心跳，回前台即停、避免重复；`MainActivity` 增加 `onPause/onResume` 判定、通知权限申请；`Android 13+` 通知权限。iOS `Info.plist` 补 `UIBackgroundModes=location` 与始终定位说明文案；版本升至 1.1.0（versionCode 3 / iOS build 3）。
 - **1.0.1**：修复启动页点「进入脚夫端」「切换站点」没有反应——按钮原先用内联 `onclick` 调用闭包内的函数，导致 `ReferenceError`；改为在 `boot()` 里用 `onclick` 属性绑定，补「正在进入…」按钮反馈与地址无效提示、切换站点时补渲染站点卡片/主题预选。新增 `scripts/test-launcher.mjs` 回归测试。
