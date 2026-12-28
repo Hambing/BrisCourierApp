@@ -31,6 +31,10 @@ final class CourierNativeHost: NSObject, WKScriptMessageHandler, UNUserNotificat
     private var queueTimer: Timer?
     private var bgWorkItem: DispatchWorkItem?
 
+    // 首次启动上报（对应 Android reportFirstLaunchIfNeeded）
+    private let installReportQueue = DispatchQueue(label: "me.happin.briscourier.install-report")
+    private var installReportInFlight = Set<String>()
+
     private override init() {
         super.init()
     }
@@ -135,8 +139,86 @@ final class CourierNativeHost: NSObject, WKScriptMessageHandler, UNUserNotificat
         guard let url = URL(string: href),
               let origin = CourierCookieMirror.originString(from: url),
               url.path.hasPrefix("/brisstore/courier") else { return }
-        // 对应 Android onCourierPageLoaded：页面加载后镜像登录相关 Cookie
+        // 对应 Android onCourierPageLoaded：页面加载后镜像登录相关 Cookie，并上报首次启动（每个站点每个版本成功上报一次）
         CourierCookieMirror.shared.mirror(origin: origin, completion: nil)
+        reportFirstLaunchIfNeeded(origin: origin)
+    }
+
+    // MARK: - App 首次启动 / 升级后首次启动上报
+
+    private func appVersionString() -> String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    }
+
+    private func appBuildString() -> String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
+    }
+
+    private func iosDeviceIdentifier() -> String {
+        var info = utsname()
+        uname(&info)
+        let mirror = Mirror(reflecting: info.machine)
+        let identifier = mirror.children.reduce("") { acc, element in
+            guard let value = element.value as? Int8, value != 0 else { return acc }
+            return acc + String(UnicodeScalar(UInt8(value)))
+        }
+        return identifier.isEmpty ? "iPhone" : identifier
+    }
+
+    /// POST {origin}/brisapp/api/install/report；installId 存 UserDefaults 长期保留；不采集 IMEI/手机号等敏感信息。
+    /// 仅在进入脚夫端页面后触发，失败不提示，下次打开页面自动重试。
+    private func reportFirstLaunchIfNeeded(origin: String) {
+        let version = appVersionString()
+        let build = appBuildString()
+        let reportedKey = "bris_install_reported_" + origin
+        let defaults = UserDefaults.standard
+        if (defaults.string(forKey: reportedKey) ?? "") == version { return }
+
+        let flightKey = origin + "|" + version
+        var proceed = false
+        var installId = ""
+        installReportQueue.sync {
+            if (defaults.string(forKey: reportedKey) ?? "") == version { return }
+            if installReportInFlight.contains(flightKey) { return }
+            installReportInFlight.insert(flightKey)
+            if let existing = defaults.string(forKey: "bris_install_id"), !existing.isEmpty {
+                installId = existing
+            } else {
+                installId = UUID().uuidString
+                defaults.set(installId, forKey: "bris_install_id")
+            }
+            proceed = true
+        }
+        guard proceed else { return }
+        guard let url = URL(string: origin + "/brisapp/api/install/report") else {
+            installReportQueue.async { self.installReportInFlight.remove(flightKey) }
+            return
+        }
+        let payload: [String: Any] = [
+            "installId": installId,
+            "platform": "ios",
+            "version": version,
+            "versionCode": Int(build) ?? 0,
+            "build": build,
+            "appVersion": version,
+            "appBuild": build,
+            "deviceModel": iosDeviceIdentifier(),
+            "osVersion": "iOS " + UIDevice.current.systemVersion,
+            "channel": "app"
+        ]
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 12
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("BRIS-CourierApp" + (version.isEmpty ? "" : "/" + version) + " (iOS)", forHTTPHeaderField: "User-Agent")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload, options: [])
+        URLSession.shared.dataTask(with: req) { [weak self] _, response, _ in
+            defer { self?.installReportQueue.async { self?.installReportInFlight.remove(flightKey) } }
+            if let http = response as? HTTPURLResponse, http.statusCode >= 200, http.statusCode < 300 {
+                defaults.set(version, forKey: reportedKey)
+            }
+        }.resume()
     }
 
     // MARK: - 原生扫码

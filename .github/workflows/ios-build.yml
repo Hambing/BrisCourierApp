@@ -22,9 +22,9 @@ name: iOS Build (TestFlight / Ad Hoc / Unsigned)
 #   IOS_TESTFLIGHT_URL           TestFlight 公共链接（https://testflight.apple.com/join/...）
 #
 # 【iOS 免费自签链路（distribution=unsigned 时使用；未配置自动跳过）】
-#   BRISFREE_PUBLISH_URL         https://<站点>/brisfree/s/publish
-#   BRISFREE_PUBLISH_TOKEN       与 BrisFreeSign 模块 settings.json 的 Release:PublishToken 一致
-#   BRISAPP_FREESIGN_URL         免费自签入口完整地址（https://<站点>/brisfree/s/start?k=<入口码>&src=brisapp）
+#   BRISFREE_PUBLISH_URL         https://<站点>/brisapp/s/publish
+#   BRISFREE_PUBLISH_TOKEN       与 BrisApp 模块 settings.json 的 Release:PublishToken 一致
+#   BRISAPP_FREESIGN_URL         免费自签入口完整地址（https://<站点>/brisapp/s/start?k=<入口码>&src=brisapp）
 #                               未配置时 BrisApp 沿用上一次的 freesignUrl 或模块 settings 的 iOS:FreeSignEntryUrl
 #
 # 手动触发：仓库 Actions → 本工作流 → Run workflow → 选 distribution。
@@ -242,7 +242,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${BRISFREE_PUBLISH_URL:-}" ] || [ -z "${BRISFREE_PUBLISH_TOKEN:-}" ]; then
-            echo "BRISFREE_PUBLISH_URL / BRISFREE_PUBLISH_TOKEN 未配置，跳过 BrisFreeSign 上传（未签名 IPA 仅留在 Actions artifact）"
+            echo "BRISFREE_PUBLISH_URL / BRISFREE_PUBLISH_TOKEN 未配置，跳过 BrisApp 上传（未签名 IPA 仅留在 Actions artifact）"
             exit 0
           fi
           VERSION=$(node -p "require('./package.json').version")

@@ -42,9 +42,9 @@
 | `BRISAPP_PUBLISH_URL`（可选） | `https://<站点域名>/brisapp/api/release` | 站点域名替换；该站点 BrisApp 模块需已部署 |
 | `BRISAPP_PUBLISH_TOKEN`（可选） | 与 BrisApp 模块 `settings.json` 的 `Release:PublishToken` 一致 | 在网关后台 BrisApp 模块设置里配置后重新激活模块 |
 | `IOS_TESTFLIGHT_URL`（可选） | TestFlight 公开链接 `https://testflight.apple.com/join/...` | TestFlight 外部测试创建公开链接后填写；不填则 BrisApp 页面显示「等待 TestFlight 处理完成」 |
-| `BRISFREE_PUBLISH_URL`（可选，免费自签用） | `https://<站点域名>/brisfree/s/publish` | 站点域名替换；该站点 BrisFreeSign 模块需已部署 |
-| `BRISFREE_PUBLISH_TOKEN`（可选，免费自签用） | 与 BrisFreeSign 模块 `settings.json` 的 `Release:PublishToken` 一致 | BrisFreeSign 模块设置里配置后重新激活模块 |
-| `BRISAPP_FREESIGN_URL`（可选，免费自签用） | `https://<站点域名>/brisfree/s/start?k=<入口码>&src=brisapp` | 入口码在 BrisFreeSign Admin 面板「配置 → 公开自助入口」生成/复制；也可留空改配 BrisApp 模块 settings 的 `iOS:FreeSignEntryUrl` |
+| `BRISFREE_PUBLISH_URL`（可选，免费自签用） | `https://<站点域名>/brisapp/s/publish` | 站点域名替换；该站点 BrisApp 模块需已部署 |
+| `BRISFREE_PUBLISH_TOKEN`（可选，免费自签用） | 与 BrisApp 模块 `settings.json` 的 `Release:PublishToken` 一致 | BrisApp 模块设置里配置后重新激活模块 |
+| `BRISAPP_FREESIGN_URL`（可选，免费自签用） | `https://<站点域名>/brisapp/s/start?k=<入口码>&src=brisapp` | 入口码在 BrisApp Admin 面板「配置 → 公开自助入口」生成/复制；也可留空改配 BrisApp 模块 settings 的 `iOS:FreeSignEntryUrl` |
 
 > `distribution=unsigned`（免费自签链路）配置了上面 3 个 `BRISFREE_*` / `BRISAPP_FREESIGN_URL` 后：构建出的未签名 IPA 会自动上传到 BrisFreeSign 并设为「当前发布 IPA」，随后把 iOS 免费自签元数据（`status=freesign`）发布到 BrisApp 安装页；未配置 `BRISFREE_PUBLISH_URL/TOKEN` 时只保留 Actions artifact，不影响编译验证。
 
@@ -73,4 +73,4 @@
 
 - iOS 工程为 Capacitor 壳 + 已同步的 Web 资源（与 Android 1.5.0 同一份 `www/`，请求 `<站点>/brisstore/courier/app.html?theme=bris|classic`），并已对齐 Android 1.2.0～1.5.0 的原生能力：UA 标识 `BRIS-CourierApp/<版本>`、Cookie 镜像/回填、AVFoundation 原生扫码（QR/Code39 + 手电筒）、原生拍照（前/后摄，最长边 1600/JPEG 82/base64）、AVSpeechSynthesizer 原生 TTS（zh-CN/zh-TW/en-AU）、导航快照与后台续播、后台守护（心跳/轮询新单通知+语音/位置上报/离线队列重放）、本地通知。对照清单见 `docs/IOS-NATIVE-PARITY-CHECKLIST.md`。
 - **平台差异（客观限制）**：iOS 无硬件返回键（不实现 Android 根菜单弹窗）；退后台常驻依赖后台定位——仅当「位置共享开启且授权始终定位」或「导航进行中」时持续运行，否则系统只给约 25~30 秒（`beginBackgroundTask`）后挂起，回前台自动恢复并补跑离线队列；通知需用户允许，拒绝则仅语音提醒。
-- 若后续要上传 TestFlight/上架，仍需按本文第二节配置签名 Secrets；免费自签直接用 `unsigned` 产物即可（配合 BrisFreeSign 模块 + BrisApp 安装页，见上文 `BRISFREE_*`）。壳内启动页「检查更新 / 重新安装」只是引导——用系统 Safari 打开 `<站点>/brisapp`，OTA / 免费自签的安装确认只能在 Safari 里完成，不能在 App 的 WebView 内装。
+- 若后续要上传 TestFlight/上架，仍需按本文第二节配置签名 Secrets；免费自签直接用 `unsigned` 产物即可（配合 BrisApp 模块 + BrisApp 安装页，见上文 `BRISFREE_*`）。壳内启动页「检查更新 / 重新安装」只是引导——用系统 Safari 打开 `<站点>/brisapp`，OTA / 免费自签的安装确认只能在 Safari 里完成，不能在 App 的 WebView 内装。

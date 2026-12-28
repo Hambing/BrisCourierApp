@@ -32,6 +32,14 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 
 public class MainActivity extends BridgeActivity {
 
@@ -46,6 +54,10 @@ public class MainActivity extends BridgeActivity {
     private static final String PREFS_NAV = "bris_nav_state";
 
     private static final String PREFS_COOKIE_MIRROR = "bris_courier_cookie_mirror";
+    private static final String PREFS_INSTALL_REPORT = "bris_install_report";
+    private static final String INSTALL_ID_KEY = "install_id";
+    private static final Object INSTALL_REPORT_LOCK = new Object();
+    private final Set<String> installReportInFlight = Collections.synchronizedSet(new HashSet<>());
     private static final String[] KNOWN_COURIER_ORIGINS = new String[] {
         "https://bris.one2free.top",
         "https://bris.happin.me",
@@ -331,6 +343,87 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private int appVersionCode() {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return (int) info.getLongVersionCode();
+            return info.versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * App 首次启动 / 升级后首次启动匿名上报（每个站点每个版本成功上报一次）：
+     * POST {origin}/brisapp/api/install/report；installId 本地生成并长期保存；不采集 IMEI/手机号等敏感信息。
+     * 仅在进入脚夫端页面后触发，失败不提示，下次打开页面自动重试。
+     */
+    private void reportFirstLaunchIfNeeded(String origin) {
+        try {
+            if (TextUtils.isEmpty(origin)) return;
+            final String version = appVersionName();
+            final String reportKey = origin + "|" + version;
+            SharedPreferences sp = getSharedPreferences(PREFS_INSTALL_REPORT, MODE_PRIVATE);
+            if (version.equals(sp.getString("reported:" + origin, ""))) return;
+            if (!installReportInFlight.add(reportKey)) return;
+
+            final String installId;
+            synchronized (INSTALL_REPORT_LOCK) {
+                String existingId = sp.getString(INSTALL_ID_KEY, "");
+                if (TextUtils.isEmpty(existingId)) {
+                    existingId = UUID.randomUUID().toString();
+                    sp.edit().putString(INSTALL_ID_KEY, existingId).apply();
+                }
+                installId = existingId;
+            }
+            final int versionCode = appVersionCode();
+            JSONObject body = new JSONObject();
+            body.put("installId", installId);
+            body.put("platform", "android");
+            body.put("version", version);
+            body.put("versionCode", versionCode);
+            body.put("build", String.valueOf(versionCode));
+            body.put("appVersion", version);
+            body.put("appBuild", String.valueOf(versionCode));
+            String model = ((Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim()) + " "
+                + (Build.MODEL == null ? "" : Build.MODEL.trim())).trim();
+            body.put("deviceModel", model);
+            body.put("osVersion", "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
+            body.put("channel", "app");
+            final String payload = body.toString();
+            final String reportOrigin = origin;
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+                    URL u = new URL(reportOrigin + "/brisapp/api/install/report");
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(10000);
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    conn.setRequestProperty("Accept", "application/json");
+                    conn.setRequestProperty("User-Agent", APP_UA_TOKEN + (TextUtils.isEmpty(version) ? "" : "/" + version) + " (Android)");
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(bytes.length);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    int code = conn.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        sp.edit().putString("reported:" + reportOrigin, version).apply();
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                    installReportInFlight.remove(reportKey);
+                }
+            }, "BrisInstallReport").start();
+        } catch (Exception ignored) {
+        }
+    }
+
     private void applyCourierUserAgent(WebView webView) {
         try {
             if (webView == null) return;
@@ -373,6 +466,7 @@ public class MainActivity extends BridgeActivity {
             String path = Uri.parse(url).getPath();
             if (origin != null && path != null && path.startsWith("/brisstore/courier")) {
                 mirrorCookies(origin);
+                reportFirstLaunchIfNeeded(origin);
             }
             flushCookies();
         } catch (Exception ignored) {
