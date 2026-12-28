@@ -1,6 +1,6 @@
 # iOS 构建与分发（GitHub Actions，无需 Mac）
 
-工作流：`.github/workflows/ios-testflight.yml`
+工作流：`.github/workflows/ios-build.yml`
 产物：签名 IPA → 自动上传 TestFlight →（可选）自动把版本信息发布到 BrisApp 安装页；IPA 同时作为 Actions artifact 保留 90 天。
 
 ## 一、你需要准备的东西

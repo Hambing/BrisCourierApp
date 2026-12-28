@@ -22,7 +22,7 @@
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
 | `scripts/build-android.ps1` | Windows 一键构建签名 Release APK 并归档到 `../artifacts/BrisCourierApp/<版本>/` |
 | `scripts/test-launcher.mjs` | 启动页回归测试（jsdom 模拟选站点 → 点进入的点击链路），`node scripts/test-launcher.mjs` |
-| `.github/workflows/ios-testflight.yml` | iOS 云构建（GitHub Actions macOS runner → Archive → Export IPA → TestFlight） |
+| `.github/workflows/ios-build.yml` | iOS 云构建（GitHub Actions macOS runner → Archive → Export IPA → TestFlight） |
 | `../artifacts/BrisCourierApp/<版本>/` | 构建产物归档目录 |
 
 ## 工作原理
@@ -149,7 +149,7 @@ open App.xcworkspace
 - **Ad Hoc**：导出时选 Ad Hoc，司机设备 UDID 需提前登记（每类设备每年 100 台），装完即为正式版、不过期，适合司机设备固定的小团队。
 - **App Store**：提交正式审核，过审后长期有效，周期约 1～2 周。
 
-3. **不买 Mac 用云构建（GitHub Actions）**：把仓库推到 GitHub，配置 `.github/workflows/ios-testflight.yml` 里的 Secrets，在 Actions 页面手动触发即可产出 IPA 并上传 TestFlight；首次可先用 `distribution=unsigned` 免 Secrets 验证编译。完整步骤、Secrets 生成命令见 [`docs/IOS-GITHUB-BUILD.md`](docs/IOS-GITHUB-BUILD.md)。
+3. **不买 Mac 用云构建（GitHub Actions）**：把仓库推到 GitHub，配置 `.github/workflows/ios-build.yml` 里的 Secrets，在 Actions 页面手动触发即可产出 IPA 并上传 TestFlight；首次可先用 `distribution=unsigned` 免 Secrets 验证编译。完整步骤、Secrets 生成命令见 [`docs/IOS-GITHUB-BUILD.md`](docs/IOS-GITHUB-BUILD.md)。
    上传 TestFlight 成功后工作流会自动把版本/Build/TestFlight 链接发布到 BrisApp 模块（需额外 Secrets：`BRISAPP_PUBLISH_URL`、`BRISAPP_PUBLISH_TOKEN`，以及可选的 `IOS_TESTFLIGHT_URL` 公共链接；未配置发布地址/令牌时自动跳过，不影响 TestFlight 上传）。
 
 ## 已确认的限制（1.0.0）
