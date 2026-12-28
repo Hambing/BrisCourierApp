@@ -103,7 +103,17 @@ iOS 端：`Info.plist` 已补 `UIBackgroundModes=location` 与 `NSLocationAlways
 powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1
 ```
 
-脚本做的事情：`npx cap sync android` → `gradlew assembleRelease` → 把 `android/app/build/outputs/apk/release/app-release.apk` 复制为 `..\artifacts\BrisCourierApp\<version>\BrisCourier-<version>.apk` → 用 `apksigner` 校验签名 → 输出 SHA-256。
+脚本做的事情：`npx cap sync android` → `gradlew assembleRelease` → 把 `android/app/build/outputs/apk/release/app-release.apk` 复制为 `..\artifacts\BrisCourierApp\<version>\BrisCourier-<version>.apk` → 用 `apksigner` 校验签名 → 输出 SHA-256 → **自动把 APK 与版本信息发布到 BrisApp 安装页**。
+
+自动发布配置（`BrisApp` 模块需已部署并在模块 `settings.json` 配置 `Release:PublishToken`）：
+
+```powershell
+$env:BRISAPP_PUBLISH_URL='https://<站点>/brisapp/api/release'
+$env:BRISAPP_PUBLISH_TOKEN='<PublishToken>'
+powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1
+```
+
+也支持 `scripts\publish.local.json`（已 gitignore，格式 `{"url":"https://<站点>/brisapp/api/release","token":"..."}`）或脚本参数 `-PublishUrl/-PublishToken`；加 `-NoPublish` 只构建归档不发布。更新说明读取 `release-notes/<version>.txt`（每行一条）。发布成功后安装页 `/brisapp` 立即显示新版本，无需重新打包 BrisApp 模块。
 
 手工构建：
 
@@ -140,6 +150,7 @@ open App.xcworkspace
 - **App Store**：提交正式审核，过审后长期有效，周期约 1～2 周。
 
 3. **不买 Mac 用云构建**：把仓库托管到 GitHub，配置 `.github/workflows/ios-testflight.yml` 里的 Secrets（证书、Profile、Team ID、App Store Connect API Key，文件顶部有清单说明），在 Actions 页面手动触发即可产出 IPA 并上传 TestFlight。
+   上传 TestFlight 成功后工作流会自动把版本/Build/TestFlight 链接发布到 BrisApp 模块（需额外 Secrets：`BRISAPP_PUBLISH_URL`、`BRISAPP_PUBLISH_TOKEN`，以及可选的 `IOS_TESTFLIGHT_URL` 公共链接；未配置发布地址/令牌时自动跳过，不影响 TestFlight 上传）。
 
 ## 已确认的限制（1.0.0）
 

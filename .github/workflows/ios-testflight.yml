@@ -11,6 +11,11 @@ name: iOS Build (TestFlight / Ad Hoc)
 #   APPSTORE_ISSUER_ID           App Store Connect Issuer ID
 #   APPSTORE_API_PRIVATE_KEY     AuthKey_XXXX.p8 文件内容
 #
+# 自动发布到 BrisApp 安装页（TestFlight 场景）还需要：
+#   BRISAPP_PUBLISH_URL          https://<站点>/brisapp/api/release
+#   BRISAPP_PUBLISH_TOKEN        与 BrisApp 模块 settings.json 的 Release:PublishToken 一致
+#   IOS_TESTFLIGHT_URL           TestFlight 公共链接（https://testflight.apple.com/join/...，可留空，页面会显示“TestFlight 处理中”）
+#
 # 本地 macOS 也可按 README「iOS 发版」手工执行同样的步骤。
 
 on:
@@ -126,6 +131,35 @@ jobs:
           IPA=$(ls build/ipa/*.ipa | head -n 1)
           xcrun altool --upload-app -f "$IPA" -t ios \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_ISSUER_ID" --verbose
+
+      - name: Publish release metadata to BrisApp
+        if: inputs.distribution == 'app-store-connect'
+        env:
+          BRISAPP_PUBLISH_URL: ${{ secrets.BRISAPP_PUBLISH_URL }}
+          BRISAPP_PUBLISH_TOKEN: ${{ secrets.BRISAPP_PUBLISH_TOKEN }}
+          IOS_TESTFLIGHT_URL: ${{ secrets.IOS_TESTFLIGHT_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BRISAPP_PUBLISH_URL:-}" ] || [ -z "${BRISAPP_PUBLISH_TOKEN:-}" ]; then
+            echo "BRISAPP_PUBLISH_URL / BRISAPP_PUBLISH_TOKEN 未配置，跳过 BrisApp 发布"
+            exit 0
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION' ios/App/App.xcodeproj/project.pbxproj | sed -E 's/.*= *([0-9]+);.*/\1/' | tr -d '[:space:]')
+          if [ -z "$BUILD" ]; then BUILD="1"; fi
+          NOTES_FILE="release-notes/${VERSION}.txt"
+          NOTES=""
+          if [ -f "$NOTES_FILE" ]; then NOTES=$(cat "$NOTES_FILE"); fi
+          echo "Publishing iOS ${VERSION} (build ${BUILD}) to BrisApp..."
+          curl -fsS --max-time 60 -X POST "$BRISAPP_PUBLISH_URL" \
+            -H "Authorization: Bearer $BRISAPP_PUBLISH_TOKEN" \
+            --form-string "platform=ios" \
+            --form-string "status=testflight" \
+            --form-string "version=$VERSION" \
+            --form-string "build=$BUILD" \
+            --form-string "testflightUrl=${IOS_TESTFLIGHT_URL:-}" \
+            --form-string "releasedAt=$(date -u +%F)" \
+            --form-string "notes=$NOTES"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4

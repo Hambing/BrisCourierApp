@@ -28,3 +28,5 @@ ios/exportOptions.plist.local
 *.apk
 *.aab
 android-build.log
+# BrisApp 自动发布本地令牌（不要提交）
+scripts/publish.local.json
