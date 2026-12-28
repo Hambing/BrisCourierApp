@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.4.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.5.0`
 
 ## 目录结构
 
@@ -44,6 +44,15 @@
 - **P3 锁屏/后台导航续播（轻量版）**：注入脚本每 1.5s 在导航中生成快照（折线按 ~20m 抽稀、每步 `endAlong` 换算全程里程+播报文本、站点坐标/标签、`arriveRadius`、语言、静音）落盘 `bris_nav_state`；退后台时服务原生定位投影到路线：距下一步 ≤280m 播报该步文本（每步一次）、到站（≤ arriveRadius 或沿程越过 +100m）播报「已到达 xx」、偏航（>90m 持续 10s）播报提醒（60s 节流）。回前台停服务恢复 H5。整屏地图渲染仍在 H5（彻底版未做）。
 - **P4 原生相机拍照**：`CaptureActivity`（CameraX 预览 + `ImageCapture`，前摄自拍/后摄凭证、闪光灯、常亮）；注入脚本接管 `selfieFile / proofFileCam / cashProofFileCam / undeliverPhotoFile` 的 `click()`，最多边 1600 / JPEG 82 转 dataURL → 页面构造 `File` 写入 `input.files` 并派发 `change`，走 H5 原上传/自拍核实；拒权限或异常回退系统文件选择，用户取消不回退；相册输入（`*Album`）仍走 H5。
 - **P5 弱网写操作可靠队列**：注入脚本包装 `window.fetch`，仅当白名单幂等写请求（`order/undelivered`、`order/arrived`、`session/heartbeat`、`location/track`）网络异常/408/5xx 时镜像入 `OfflineQueue`（SQLite `bris_offline.db`，去重、上限 300、超限丢最旧；H5 自身重试逻辑不变）；后台服务每 8s 用 WebView Cookie 重放，2xx 删除、401 自停、永久 4xx 丢弃、其余下次重试。
+
+## App 专用入口页（1.5.0）
+
+App 请求的脚夫端地址与网页端分开：App 固定打开 `<站点>/brisstore/courier/app.html?theme=bris|classic`，网页端继续使用 `<站点>/brisstore/courier/courier.html`（`courier2.html` 也会回退到它），两边互不影响。
+
+- 服务端 `app.html` 是 Courier 模块 `wwwroot/courier/` 下的独立真实文件（从 `courier.html` 派生），App 专属改动直接改它；网页端想跟随时再自行同步或改指向。
+- 主题不再靠不同文件名：壳层把主题作为 `?theme=` 传入（品牌新版=`bris`，经典版=`classic`），`app.html` 头部脚本优先读 query 并写入 `localStorage.bris_courier_theme`，之后页面内主题切换照旧。
+- 服务端 `sw.js` 缓存版本升至 `bris-courier-shell-3.5.1.0`，预缓存 `./app.html`，导航缓存按入口分开（`app.html` 单独缓存键），避免 App 页和网页入口离线缓存互相串页。
+- 原生扫码桥、后台守护/定位、Cookie 镜像只按 `/brisstore/courier` 前缀生效，`app.html` 在该前缀下无需改动；老版本 APK 仍请求原地址也继续可用。
 
 ## 网关 URL 受控授权（1.3.0，Android 已实现，需网关侧同步发布）
 
@@ -141,6 +150,7 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.5.0**：App 请求独立脚夫端入口页 `<站点>/brisstore/courier/app.html?theme=bris|classic`，不再与网页端共用 `courier.html`/`courier2.html`；启动页 `buildUrl` 与回归测试断言同步更新；版本升至 1.5.0（versionCode 7 / iOS build 7）。
 - **1.4.0**：原生能力增强 P1–P5。`LocationRelayService` 合并升级为 `CourierGuardService`（`location|dataSync` 前台服务）：后台会话保活心跳 + 按 `refreshSeconds` 轮询 `bundle` 识别新派订单 → 高优先级通知 + 语音（P1）；`TtsEngine` 原生 TTS 接管 `speechSynthesis`（P2）；导航快照 + 原生定位投影的锁屏/后台转向、到站、偏航播报（P3，轻量版）；`CaptureActivity` 原生拍照接管四个拍照输入（P4）；SQLite 离线队列镜像重放幂等写请求（P5）。新增权限 `FOREGROUND_SERVICE_DATA_SYNC`、`CaptureActivity` 组件声明；新增 `scripts/test-native-bridges.mjs`（33 项断言）；iOS 侧更新版本到 1.4.0（build 6）并附 `ios/native-swift-draft/` Swift 草案（未编译，待 Mac 验证）。
 - **1.3.0**：网关 URL 受控「按用户」授权适配。UA 追加 `BRIS-CourierApp/<版本>` 让网关返回脚夫端专用等待页；WebView 接受 Cookie/第三方 Cookie、加载完成与退后台时 `CookieManager.flush()`；网关键 Cookie 按站点镜像到 SharedPreferences 并在启动/加载后回填（已有不覆盖）；iOS 工程版本同步升至 1.3.0（build 5），版本升至 1.3.0（versionCode 5）。
 - **1.2.0**：Android 原生扫码。新增 `ScanActivity`（CameraX + MLKit 离线条码识别，QR/Code39，手电筒补光）与 `MainActivity` 内的 `BrisNativeScan` JS 桥（页面加载后注入，接管 `openScanModal`，结果回传页面 `processScannedCode` 走原取货/接单接口与语音），连续扫码、失败提示、拒权限自动退回 H5 扫码；新增 `scripts/test-native-scan-bridge.mjs` 回归测试；版本升至 1.2.0（versionCode 4 / iOS build 4，iOS 原生扫码页待 Mac 环境补充）。

@@ -53,7 +53,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   d.getElementById('btnEnter').click();
   const cfg = JSON.parse(dom.window.localStorage.getItem('bris_courier_shell_cfg_v1') || 'null');
   check('已保存站点配置', cfg && cfg.site === 'https://bris.one2free.top' && cfg.theme === 'courier2' && cfg.presetId === 'one2free', JSON.stringify(cfg));
-  check('点击后触发跳转 courier2', dom.window.__navCalls[0] === 'https://bris.one2free.top/brisstore/courier/courier2.html', JSON.stringify(dom.window.__navCalls));
+  check('点击后触发跳转 app.html?theme=bris', dom.window.__navCalls[0] === 'https://bris.one2free.top/brisstore/courier/app.html?theme=bris', JSON.stringify(dom.window.__navCalls));
   check('无脚本错误', dom.window.__errors.length === 0, JSON.stringify(dom.window.__errors));
   dom.window.close();
 }
@@ -66,7 +66,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   d.querySelectorAll('#presetCards .site')[2].click();
   d.querySelector('#themeSeg button[data-theme="courier"]').click();
   d.getElementById('btnEnter').click();
-  check('跳转 courier.html', dom.window.__navCalls[0] === 'https://bris.ciggyrepublic01.com/brisstore/courier/courier.html', JSON.stringify(dom.window.__navCalls));
+  check('跳转 app.html?theme=classic', dom.window.__navCalls[0] === 'https://bris.ciggyrepublic01.com/brisstore/courier/app.html?theme=classic', JSON.stringify(dom.window.__navCalls));
   dom.window.close();
 }
 
@@ -80,7 +80,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   inp.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   check('填自定义地址后按钮可用', d.getElementById('btnEnter').disabled === false);
   d.getElementById('btnEnter').click();
-  check('自定义站点归一化并跳转', dom.window.__navCalls[0] === 'https://bris.example.com/brisstore/courier/courier2.html', JSON.stringify(dom.window.__navCalls));
+  check('自定义站点归一化并跳转', dom.window.__navCalls[0] === 'https://bris.example.com/brisstore/courier/app.html?theme=bris', JSON.stringify(dom.window.__navCalls));
   dom.window.close();
 }
 
@@ -103,7 +103,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const d = dom.window.document;
   check('启动页可见 / 选择页隐藏', !d.getElementById('splashView').classList.contains('hidden') && d.getElementById('pickerView').classList.contains('hidden'));
   await sleep(1700);
-  check('1.5 秒后自动跳转', dom.window.__navCalls[0] === 'https://bris.one2free.top/brisstore/courier/courier2.html', JSON.stringify(dom.window.__navCalls));
+  check('1.5 秒后自动跳转 app.html', dom.window.__navCalls[0] === 'https://bris.one2free.top/brisstore/courier/app.html?theme=bris', JSON.stringify(dom.window.__navCalls));
   dom.window.close();
 }
 
@@ -119,7 +119,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(1700);
   check('切换页面后不再自动跳转', dom.window.__navCalls.length === 0, JSON.stringify(dom.window.__navCalls));
   d.getElementById('btnEnter').click();
-  check('手动点击进入成功', dom.window.__navCalls[0] === 'https://bris.happin.me/brisstore/courier/courier.html', JSON.stringify(dom.window.__navCalls));
+  check('手动点击进入成功', dom.window.__navCalls[0] === 'https://bris.happin.me/brisstore/courier/app.html?theme=classic', JSON.stringify(dom.window.__navCalls));
   dom.window.close();
 }
 
