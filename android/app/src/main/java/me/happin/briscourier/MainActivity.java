@@ -306,6 +306,7 @@ public class MainActivity extends BridgeActivity {
                 webView.addJavascriptInterface(new CameraBridge(), "BrisNativeCamera");
                 webView.addJavascriptInterface(new NavBridge(), "BrisNativeNav");
                 webView.addJavascriptInterface(new QueueBridge(), "BrisNativeQueue");
+                webView.addJavascriptInterface(new AppBridge(), "BrisNativeApp");
                 getBridge().addWebViewListener(new WebViewListener() {
                     @Override
                     public void onPageLoaded(WebView wv) {
@@ -701,6 +702,28 @@ public class MainActivity extends BridgeActivity {
                 if (TextUtils.isEmpty(origin) || TextUtils.isEmpty(path) || TextUtils.isEmpty(body)) return;
                 if (body.length() > 262144) return;
                 OfflineQueue.get(MainActivity.this).enqueue(origin, path, body);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // 壳内「检查更新 / 重新安装」：用系统浏览器打开 https 链接（只允许 https）
+    public class AppBridge {
+        @JavascriptInterface
+        public void openExternal(String url) {
+            try {
+                if (TextUtils.isEmpty(url)) return;
+                Uri uri = Uri.parse(url.trim());
+                if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
             } catch (Exception ignored) {
             }
         }

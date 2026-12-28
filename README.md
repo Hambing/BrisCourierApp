@@ -4,7 +4,7 @@
 
 - 加载入口：`<站点>/brisstore/courier/courier2.html`（品牌新版，默认）或 `courier.html`（经典深色）
 - 预设站点：`https://bris.one2free.top`、`https://bris.happin.me`、`https://bris.ciggyrepublic01.com`，也支持自定义域名
-- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.5.0`
+- 包名 / Bundle ID：`me.happin.briscourier` ｜ 应用名：`BRIS 脚夫端` ｜ 当前版本：`1.6.0`（Android versionCode 8 / iOS build 9）
 
 ## 目录结构
 
@@ -53,6 +53,14 @@ App 请求的脚夫端地址与网页端分开：App 固定打开 `<站点>/bris
 - 主题不再靠不同文件名：壳层把主题作为 `?theme=` 传入（品牌新版=`bris`，经典版=`classic`），`app.html` 头部脚本优先读 query 并写入 `localStorage.bris_courier_theme`，之后页面内主题切换照旧。
 - 服务端 `sw.js` 缓存版本升至 `bris-courier-shell-3.5.1.0`，预缓存 `./app.html`，导航缓存按入口分开（`app.html` 单独缓存键），避免 App 页和网页入口离线缓存互相串页。
 - 原生扫码桥、后台守护/定位、Cookie 镜像只按 `/brisstore/courier` 前缀生效，`app.html` 在该前缀下无需改动；老版本 APK 仍请求原地址也继续可用。
+
+## 壳内「检查更新 / 重新安装」入口（1.6.0）
+
+启动页（`www/index.html`）和选择页底部各有一个「检查更新 / 重新安装（打开浏览器）」按钮：点击后用**系统浏览器**打开当前站点的 `/brisapp` 安装页（Android APK / iOS 免费自签都在那里；iOS 的 OTA 与免费自签必须在 Safari 完成，不能在 WebView 内安装，所以这里只做跳转引导）。
+
+- 跳转方式：先调原生接口——Android `window.BrisNativeApp.openExternal(url)`（`MainActivity.AppBridge`，仅允许 https，`Intent.ACTION_VIEW` 调系统浏览器）；iOS `webkit.messageHandlers.brisNative.postMessage({name:'app.openExternal', url})`（`CourierNativeHost` 处理，`UIApplication.shared.open` 拉起系统 Safari）；都不存在时退回 `window.open(url, '_system' / '_blank')`。
+- 启动页点击检查更新会取消 1.5 秒自动进入定时器，避免跳转打架；未选站点时在选择页点击会给提示。
+- 远端脚夫页的注入桥也提供 `window.BrisNativeApp.openExternal(url)`（iOS `CourierBridgeJS`）供页面后续使用。
 
 ## 网关 URL 受控授权（1.3.0，Android 已实现，需网关侧同步发布）
 
@@ -151,6 +159,7 @@ open App.xcworkspace
 
 3. **不买 Mac 用云构建（GitHub Actions）**：把仓库推到 GitHub，配置 `.github/workflows/ios-build.yml` 里的 Secrets，在 Actions 页面手动触发即可产出 IPA 并上传 TestFlight；首次可先用 `distribution=unsigned` 免 Secrets 验证编译。完整步骤、Secrets 生成命令见 [`docs/IOS-GITHUB-BUILD.md`](docs/IOS-GITHUB-BUILD.md)。
    上传 TestFlight 成功后工作流会自动把版本/Build/TestFlight 链接发布到 BrisApp 模块（需额外 Secrets：`BRISAPP_PUBLISH_URL`、`BRISAPP_PUBLISH_TOKEN`，以及可选的 `IOS_TESTFLIGHT_URL` 公共链接；未配置发布地址/令牌时自动跳过，不影响 TestFlight 上传）。
+   `distribution=unsigned` 还支持免费自签双发：配置 `BRISFREE_PUBLISH_URL` / `BRISFREE_PUBLISH_TOKEN`（BrisFreeSign 模块 `/brisfree/s/publish` 与 `Release:PublishToken`）后，未签名 IPA 自动上传并设为「当前发布 IPA」；再配 `BRISAPP_PUBLISH_URL` / `BRISAPP_PUBLISH_TOKEN` / `BRISAPP_FREESIGN_URL` 后自动把 BrisApp 安装页 iOS 卡片切到「免费自签安装 iOS 版」（详见 `docs/IOS-GITHUB-BUILD.md`）。
 
 ## 已确认的限制（1.0.0）
 
@@ -162,6 +171,7 @@ open App.xcworkspace
 
 ## 版本记录
 
+- **1.6.0（Android versionCode 8 / iOS build 9）**：启动页与选择页新增「检查更新 / 重新安装（打开浏览器）」，经原生桥（Android `BrisNativeApp.openExternal` / iOS `brisNative` 的 `app.openExternal`，`UIApplication.shared.open` 拉起系统 Safari）打开当前站点 `/brisapp` 安装页；`ios-build.yml` 的 `unsigned` 构建支持免费自签双发（未签名 IPA 上传 BrisFreeSign 设为当前发布 + 自动发布 BrisApp `status=freesign` 元数据）；`scripts/test-ios-parity.mjs` 增补相关断言（279 项）、`scripts/test-launcher.mjs` 增补检查更新用例。
 - **1.5.0（iOS build 8：原生能力与 Android 对齐）**：iOS 新增 9 个 Swift 文件并接入 App target——`CourierBridgeViewController`（UA 追加 `BRIS-CourierApp/1.5.0`）、`CourierNativeHost`（`brisNative` 消息桥 + 注入 `CourierBridgeJS` + 前后台生命周期 + 通知权限/前台展示 + 前台 8s 队列重放）、`CourierBridgeJS`（与 Android 同一套扫码/增强/状态上报 JS 契约）、`CourierCookieMirror`（5 类 Cookie 镜像/回填 + 守护请求头）、`CourierScanViewController`（AVFoundation QR/Code39 + 手电筒）、`CourierCameraViewController`（前/后摄拍照，1600/0.82/base64 dataURL）、`CourierTts`（AVSpeechSynthesizer 三语回退）、`CourierGuard`（25s 心跳、bundle 轮询新单通知+语音、位置共享 track 上报、导航快照投影续播、离线队列重放、401/403 停）、`OfflineQueueStore`（JSON 持久化离线队列）；`Info.plist` 后台模式补 `audio`；新增 `scripts/test-ios-parity.mjs`（257 项断言）；GitHub Actions `unsigned` 构建通过，产物 `BrisCourier-ios-1.5.0-build8-unsigned.ipa`。
 - **1.5.0**：App 请求独立脚夫端入口页 `<站点>/brisstore/courier/app.html?theme=bris|classic`，不再与网页端共用 `courier.html`/`courier2.html`；启动页 `buildUrl` 与回归测试断言同步更新；版本升至 1.5.0（versionCode 7 / iOS build 7）。
 - **1.4.0**：原生能力增强 P1–P5。`LocationRelayService` 合并升级为 `CourierGuardService`（`location|dataSync` 前台服务）：后台会话保活心跳 + 按 `refreshSeconds` 轮询 `bundle` 识别新派订单 → 高优先级通知 + 语音（P1）；`TtsEngine` 原生 TTS 接管 `speechSynthesis`（P2）；导航快照 + 原生定位投影的锁屏/后台转向、到站、偏航播报（P3，轻量版）；`CaptureActivity` 原生拍照接管四个拍照输入（P4）；SQLite 离线队列镜像重放幂等写请求（P5）。新增权限 `FOREGROUND_SERVICE_DATA_SYNC`、`CaptureActivity` 组件声明；新增 `scripts/test-native-bridges.mjs`（33 项断言）；iOS 侧更新版本到 1.4.0（build 6）并附 `ios/native-swift-draft/` Swift 草案（未编译，待 Mac 验证）。

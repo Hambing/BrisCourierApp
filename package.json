@@ -1,6 +1,6 @@
 {
   "name": "bris-courier-app",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "BRIS 脚夫端 Android / iOS 壳（Capacitor 6），加载 BRISStore 模块脚夫 H5 页面",
   "scripts": {

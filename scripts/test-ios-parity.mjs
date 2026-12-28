@@ -39,8 +39,8 @@ for (const f of swiftFiles) {
   ok(new RegExp(`${f.replace('.', '\\.')} in Sources \\*/ = \\{isa = PBXBuildFile`).test(pbx), `pbxproj 缺 PBXBuildFile ${f}`);
   ok(pbx.includes(`/* ${f} in Sources */,`), `pbxproj Sources 阶段缺 ${f}`);
 }
-ok(pbx.includes('CURRENT_PROJECT_VERSION = 8;') && !pbx.includes('CURRENT_PROJECT_VERSION = 7;'), 'pbxproj CURRENT_PROJECT_VERSION 应为 8');
-ok(pbx.includes('MARKETING_VERSION = 1.5.0;'), 'pbxproj MARKETING_VERSION 应为 1.5.0');
+ok(pbx.includes('CURRENT_PROJECT_VERSION = 9;') && !pbx.includes('CURRENT_PROJECT_VERSION = 8;'), 'pbxproj CURRENT_PROJECT_VERSION 应为 9');
+ok(pbx.includes('MARKETING_VERSION = 1.6.0;'), 'pbxproj MARKETING_VERSION 应为 1.6.0');
 ok(pbx.includes('AppDelegate.swift in Sources */ = {isa = PBXBuildFile'), 'pbxproj AppDelegate 源引用异常');
 
 // 3. Storyboard 指向 CourierBridgeViewController
@@ -169,6 +169,23 @@ ok(javaMain.includes('BRIS-CourierApp'), 'Android MainActivity UA token 对照�
 const javaGuard = read(path.join(root, 'android', 'app', 'src', 'main', 'java', 'me', 'happin', 'briscourier', 'CourierGuardService.java'));
 for (const c of ['HEARTBEAT_MS = 25000L', 'MAX_QUEUE = 300', '/brisstore/api/courier/bundle', '/brisstore/api/courier/location/track', '/brisstore/api/courier/session/heartbeat']) {
   ok(javaGuard.includes(c), `Android CourierGuardService 对照常量缺失: ${c}`);
+}
+
+// 15. 1.6.0 壳内「检查更新 / 重新安装」：iOS app.openExternal（UIApplication.shared.open 系统 Safari）+ Android BrisNativeApp + 启动页按钮
+contains('CourierNativeHost.swift', ['case "app.openExternal"', 'UIApplication.shared.open(url', 'scheme == "https"'], 'iOS 外部浏览器桥');
+contains('CourierBridgeJS.swift', ['window.BrisNativeApp=', "post('app.openExternal'"], 'JS 桥 BrisNativeApp');
+for (const c of ['"BrisNativeApp"', 'public void openExternal(String url)', '"https".equalsIgnoreCase(uri.getScheme())']) {
+  ok(javaMain.includes(c), `Android 外部浏览器桥缺少: ${c}`);
+}
+ok(javaMain.includes('new AppBridge()'), 'Android MainActivity 未注册 AppBridge');
+const launcherHtml = read(path.join(root, 'www', 'index.html'));
+for (const c of ['id="btnCheckUpdate"', 'id="btnCheckUpdate2"', 'function openExternal(', 'function checkUpdate(', "'/brisapp'", 'window.BrisNativeApp.openExternal', 'app.openExternal']) {
+  ok(launcherHtml.includes(c), `启动页缺少检查更新相关代码: ${c}`);
+}
+ok(launcherHtml.includes('v1.6.0 · 禾谱科技'), '启动页版本号应为 v1.6.0');
+const wf = read(path.join(root, '.github', 'workflows', 'ios-build.yml'));
+for (const c of ['BRISFREE_PUBLISH_URL', 'BRISFREE_PUBLISH_TOKEN', 'BRISAPP_FREESIGN_URL', 'Upload unsigned IPA to BrisFreeSign', 'status=freesign']) {
+  ok(wf.includes(c), `ios-build.yml 缺少免费自签双发配置: ${c}`);
 }
 
 if (failures.length) {

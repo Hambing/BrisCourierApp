@@ -132,5 +132,44 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   dom.window.close();
 }
 
+// 8) 启动页「检查更新 / 重新安装」→ 调原生外部浏览器打开发现在站点的 /brisapp，并取消自动跳转
+{
+  console.log('case 8: 启动页检查更新（Android 原生接口 BrisNativeApp）');
+  const dom = load({ savedCfg: { site: 'https://bris.one2free.top', theme: 'courier2', presetId: 'one2free' } });
+  const d = dom.window.document;
+  dom.window.__extCalls = [];
+  dom.window.BrisNativeApp = { openExternal: (u) => dom.window.__extCalls.push(u) };
+  d.getElementById('btnCheckUpdate').click();
+  check('调用原生 BrisNativeApp.openExternal 打开 /brisapp', dom.window.__extCalls[0] === 'https://bris.one2free.top/brisapp', JSON.stringify(dom.window.__extCalls));
+  await sleep(1700);
+  check('点检查更新后取消自动跳转 app.html', dom.window.__navCalls.length === 0, JSON.stringify(dom.window.__navCalls));
+  check('无脚本错误', dom.window.__errors.length === 0, JSON.stringify(dom.window.__errors));
+  dom.window.close();
+}
+
+// 9) 选择页「检查更新」→ iOS 走 webkit.messageHandlers.brisNative 的 app.openExternal
+{
+  console.log('case 9: 选择页检查更新（iOS 原生桥 app.openExternal）');
+  const dom = load();
+  const d = dom.window.document;
+  dom.window.__iosMsgs = [];
+  dom.window.webkit = { messageHandlers: { brisNative: { postMessage: (m) => dom.window.__iosMsgs.push(m) } } };
+  d.querySelectorAll('#presetCards .site')[0].click();
+  d.getElementById('btnCheckUpdate2').click();
+  const m = dom.window.__iosMsgs[0];
+  check('通过 brisNative 发送 app.openExternal + https 地址', !!m && m.name === 'app.openExternal' && m.url === 'https://bris.one2free.top/brisapp', JSON.stringify(m));
+  check('未选站点时给提示不调用原生', (() => {
+    const dom2 = load();
+    const d2 = dom2.window.document;
+    dom2.window.__extCalls = [];
+    dom2.window.BrisNativeApp = { openExternal: (u) => dom2.window.__extCalls.push(u) };
+    d2.getElementById('btnCheckUpdate2').click();
+    const ok = dom2.window.__extCalls.length === 0 && d2.getElementById('errMsg').textContent.includes('请先选择');
+    dom2.window.close();
+    return ok;
+  })());
+  dom.window.close();
+}
+
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

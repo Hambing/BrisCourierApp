@@ -1,6 +1,6 @@
 // CourierNativeHost.swift —— iOS 原生桥宿主（对应 Android MainActivity 的原生桥 + 生命周期 + 守护启停）
 // - WKScriptMessageHandler("brisNative") 接收注入 JS 的消息：
-//   scan.start / tts.speak / tts.stop / camera.capture / nav.syncState / queue.enqueue / state.report / page.loaded
+//   scan.start / tts.speak / tts.stop / camera.capture / nav.syncState / queue.enqueue / state.report / page.loaded / app.openExternal
 // - attach 时注入 CourierBridgeJS.pageBridge（documentEnd、仅主帧、脚本内部再判断 https + /brisstore/courier）
 // - 前后台切换：退后台 0.7s 后镜像 Cookie、检查当前页与 bris_courier Cookie 并采集页面状态 → 启动 CourierGuard；
 //   回前台停守护、回填 Cookie、每 8s 重放离线队列
@@ -118,6 +118,14 @@ final class CourierNativeHost: NSObject, WKScriptMessageHandler, UNUserNotificat
             let ua = body["ua"] as? String ?? ""
             if !ua.isEmpty { lastUA = ua }
             handlePageLoaded(href: href)
+        case "app.openExternal":
+            // 壳内「检查更新 / 重新安装」等外部链接：必须用系统 Safari 打开（WKWebView 内装不了 OTA / 免费自签流程）
+            guard let raw = body["url"] as? String,
+                  let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(), scheme == "https" else { return }
+            DispatchQueue.main.async {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
         default:
             break
         }

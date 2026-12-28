@@ -105,6 +105,8 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     <div class="spinner" id="splashSpin"></div>
     <div class="splash-hint" id="splashHint">正在进入脚夫端…</div>
     <button class="link-btn" id="btnChangeSite">进入较慢？切换站点 / 更改设置</button>
+    <br>
+    <button class="link-btn" id="btnCheckUpdate">检查更新 / 重新安装（打开浏览器）</button>
   </section>
 
   <!-- 首次启动 / 更改设置：站点与界面选择 -->
@@ -126,7 +128,10 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
 
     <div class="err" id="errMsg"></div>
     <button class="enter-btn" id="btnEnter">进入脚夫端</button>
-    <div class="foot">v1.5.0 · 禾谱科技 Happin Tech</div>
+    <div class="foot">
+      <button class="link-btn" id="btnCheckUpdate2" style="padding:6px 10px">检查更新 / 重新安装（打开浏览器）</button>
+      <div>v1.6.0 · 禾谱科技 Happin Tech</div>
+    </div>
   </section>
 </main>
 
@@ -245,6 +250,39 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     return null;
   }
 
+  // 用系统浏览器打开外部链接（不能用 WebView 打开安装页：iOS 的 itms-services / 免费自签流程必须在 Safari 里走）
+  // 顺序：Android 原生接口 BrisNativeApp.openExternal → iOS 原生桥（webkit.messageHandlers.brisNative 的 app.openExternal）→ window.open(_system/_blank)
+  function openExternal(url) {
+    try {
+      if (window.BrisNativeApp && typeof window.BrisNativeApp.openExternal === 'function') {
+        window.BrisNativeApp.openExternal(url);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.brisNative) {
+        window.webkit.messageHandlers.brisNative.postMessage({ name: 'app.openExternal', url: url });
+        return true;
+      }
+    } catch (e) {}
+    try { window.open(url, '_system'); return true; } catch (e) {}
+    try { window.open(url, '_blank'); return true; } catch (e) {}
+    return false;
+  }
+
+  // 「检查更新 / 重新安装」：打开当前站点的 /brisapp 安装页（iOS 免费自签 / Android APK 都在那里）
+  function checkUpdate() {
+    var site = normalizeSite($('customInput').value) || state.site;
+    if (!site) {
+      $('errMsg').textContent = '请先选择一个站点（或填写站点地址），再点检查更新。';
+      return;
+    }
+    var url = site.replace(/\/+$/, '') + '/brisapp';
+    if (!openExternal(url)) {
+      $('errMsg').textContent = '无法调起浏览器，请手动用 Safari / 系统浏览器打开：' + url;
+    }
+  }
+
   function boot() {
     var cfg = loadCfg();
     var forcePicker = /[?&]picker=1\b/.test(location.search);
@@ -252,6 +290,11 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     // 注意：脚本在 IIFE 闭包内，不能用内联 onclick，必须在此绑定
     $('btnEnter').onclick = enterApp;
     $('btnChangeSite').onclick = showPicker;
+    $('btnCheckUpdate').onclick = function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+      checkUpdate();
+    };
+    if ($('btnCheckUpdate2')) $('btnCheckUpdate2').onclick = checkUpdate;
 
     $('customInput').addEventListener('input', function () {
       if (this.value.trim()) { state.presetId = ''; state.site = ''; renderPresets(); }

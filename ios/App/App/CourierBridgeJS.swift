@@ -26,6 +26,7 @@ window.BrisNativeTts={speak:function(t,l,r,v,id){post('tts.speak',{text:String(t
 window.BrisNativeCamera={capture:function(mode){post('camera.capture',{mode:String(mode||'photo')});}};
 window.BrisNativeNav={syncState:function(json){post('nav.syncState',{json:String(json||'')});}};
 window.BrisNativeQueue={enqueue:function(origin,path,body){post('queue.enqueue',{origin:String(origin||''),path:String(path||''),body:String(body||'')});}};
+window.BrisNativeApp={openExternal:function(url){post('app.openExternal',{url:String(url||'')});}};
 window.__brisIosPageBridgeInstalled=true;
 }catch(e){}
 

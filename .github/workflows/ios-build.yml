@@ -21,8 +21,14 @@ name: iOS Build (TestFlight / Ad Hoc / Unsigned)
 #   BRISAPP_PUBLISH_TOKEN        与 BrisApp 模块 settings.json 的 Release:PublishToken 一致
 #   IOS_TESTFLIGHT_URL           TestFlight 公共链接（https://testflight.apple.com/join/...）
 #
+# 【iOS 免费自签链路（distribution=unsigned 时使用；未配置自动跳过）】
+#   BRISFREE_PUBLISH_URL         https://<站点>/brisfree/s/publish
+#   BRISFREE_PUBLISH_TOKEN       与 BrisFreeSign 模块 settings.json 的 Release:PublishToken 一致
+#   BRISAPP_FREESIGN_URL         免费自签入口完整地址（https://<站点>/brisfree/s/start?k=<入口码>&src=brisapp）
+#                               未配置时 BrisApp 沿用上一次的 freesignUrl 或模块 settings 的 iOS:FreeSignEntryUrl
+#
 # 手动触发：仓库 Actions → 本工作流 → Run workflow → 选 distribution。
-#   unsigned           不需要任何 Secret，只验证能否编译通过并产出未签名 IPA（不能安装）
+#   unsigned           不需要任何签名 Secret，编译产出未签名 IPA → 上传 BrisFreeSign 设为「当前发布」→ 发布 iOS 免费自签元数据到 BrisApp
 #   app-store-connect  签名打包 → 上传 TestFlight → 发布版本信息到 BrisApp（默认）
 #   ad-hoc             登记 UDID 的设备可直接安装（需 Ad Hoc Profile）
 #   development        开发调试包（需 Development 证书与 Profile）
@@ -225,6 +231,57 @@ jobs:
             --form-string "version=$VERSION" \
             --form-string "build=$BUILD" \
             --form-string "testflightUrl=${IOS_TESTFLIGHT_URL:-}" \
+            --form-string "releasedAt=$(date -u +%F)" \
+            --form-string "notes=$NOTES"
+
+      - name: Upload unsigned IPA to BrisFreeSign (set as current release)
+        if: inputs.distribution == 'unsigned'
+        env:
+          BRISFREE_PUBLISH_URL: ${{ secrets.BRISFREE_PUBLISH_URL }}
+          BRISFREE_PUBLISH_TOKEN: ${{ secrets.BRISFREE_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BRISFREE_PUBLISH_URL:-}" ] || [ -z "${BRISFREE_PUBLISH_TOKEN:-}" ]; then
+            echo "BRISFREE_PUBLISH_URL / BRISFREE_PUBLISH_TOKEN 未配置，跳过 BrisFreeSign 上传（未签名 IPA 仅留在 Actions artifact）"
+            exit 0
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          cp build/ipa/App-unsigned.ipa "build/ipa/BrisCourier-${VERSION}-unsigned.ipa"
+          echo "Uploading unsigned IPA to BrisFreeSign..."
+          curl -fsS --max-time 180 -X POST "$BRISFREE_PUBLISH_URL" \
+            -H "Authorization: Bearer $BRISFREE_PUBLISH_TOKEN" \
+            -F "file=@build/ipa/BrisCourier-${VERSION}-unsigned.ipa;filename=BrisCourier-${VERSION}-unsigned.ipa" \
+            -F "makeCurrent=true" | tee build/brisfree-publish.json
+          grep -q '"ok":true' build/brisfree-publish.json
+
+      - name: Publish iOS free-sign metadata to BrisApp
+        if: inputs.distribution == 'unsigned'
+        env:
+          BRISAPP_PUBLISH_URL: ${{ secrets.BRISAPP_PUBLISH_URL }}
+          BRISAPP_PUBLISH_TOKEN: ${{ secrets.BRISAPP_PUBLISH_TOKEN }}
+          BRISAPP_FREESIGN_URL: ${{ secrets.BRISAPP_FREESIGN_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BRISAPP_PUBLISH_URL:-}" ] || [ -z "${BRISAPP_PUBLISH_TOKEN:-}" ]; then
+            echo "BRISAPP_PUBLISH_URL / BRISAPP_PUBLISH_TOKEN 未配置，跳过 BrisApp 发布"
+            exit 0
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION' ios/App/App.xcodeproj/project.pbxproj | sed -E 's/.*= *([0-9]+);.*/\1/' | tr -d '[:space:]')
+          if [ -z "$BUILD" ]; then BUILD="1"; fi
+          NOTES_FILE="release-notes/${VERSION}.txt"
+          NOTES=""
+          if [ -f "$NOTES_FILE" ]; then NOTES=$(cat "$NOTES_FILE"); fi
+          ARGS=()
+          if [ -n "${BRISAPP_FREESIGN_URL:-}" ]; then ARGS+=(--form-string "freesignUrl=$BRISAPP_FREESIGN_URL"); fi
+          echo "Publishing iOS ${VERSION} (build ${BUILD}) freesign metadata to BrisApp..."
+          curl -fsS --max-time 60 -X POST "$BRISAPP_PUBLISH_URL" \
+            -H "Authorization: Bearer $BRISAPP_PUBLISH_TOKEN" \
+            --form-string "platform=ios" \
+            --form-string "status=freesign" \
+            --form-string "version=$VERSION" \
+            --form-string "build=$BUILD" \
+            "${ARGS[@]}" \
             --form-string "releasedAt=$(date -u +%F)" \
             --form-string "notes=$NOTES"
 
