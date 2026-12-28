@@ -1,22 +1,32 @@
-name: iOS Build (TestFlight / Ad Hoc)
+name: iOS Build (TestFlight / Ad Hoc / Unsigned)
 
+# ============================================================
 # 在 GitHub 仓库 Settings → Secrets and variables → Actions 配置以下 Secrets：
-#   IOS_CERT_P12_BASE64          Apple Distribution 证书 .p12 的 base64（macOS: base64 -i dist.p12 | pbcopy）
+#
+# 【签名（TestFlight / Ad Hoc 需要；只跑 unsigned 编译验证时可不配）】
+#   IOS_CERT_P12_BASE64          Apple Distribution 证书 .p12 的 base64（macOS: base64 -i dist.p12 | pbcopy；PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("dist.p12"))）
 #   IOS_CERT_PASSWORD            导出 .p12 时设置的密码
 #   IOS_PROFILE_BASE64           Provisioning Profile（.mobileprovision）的 base64
 #   IOS_PROFILE_UUID             Profile 的 UUID（security cms -D -i xxx.mobileprovision | plutil -extract UUID raw -）
 #   IOS_PROFILE_SPECIFIER        Profile 名称（Xcode 里显示的 Name）
 #   IOS_TEAM_ID                  Apple Developer Team ID（10 位）
-#   APPSTORE_API_KEY_ID          App Store Connect API Key ID（上传 TestFlight 用）
+#
+# 【TestFlight 上传（app-store-connect 需要）】
+#   APPSTORE_API_KEY_ID          App Store Connect API Key ID（App Manager 权限）
 #   APPSTORE_ISSUER_ID           App Store Connect Issuer ID
 #   APPSTORE_API_PRIVATE_KEY     AuthKey_XXXX.p8 文件内容
 #
-# 自动发布到 BrisApp 安装页（TestFlight 场景）还需要：
+# 【自动发布到 BrisApp 安装页（可选，未配置自动跳过）】
 #   BRISAPP_PUBLISH_URL          https://<站点>/brisapp/api/release
 #   BRISAPP_PUBLISH_TOKEN        与 BrisApp 模块 settings.json 的 Release:PublishToken 一致
-#   IOS_TESTFLIGHT_URL           TestFlight 公共链接（https://testflight.apple.com/join/...，可留空，页面会显示“TestFlight 处理中”）
+#   IOS_TESTFLIGHT_URL           TestFlight 公共链接（https://testflight.apple.com/join/...）
 #
-# 本地 macOS 也可按 README「iOS 发版」手工执行同样的步骤。
+# 手动触发：仓库 Actions → 本工作流 → Run workflow → 选 distribution。
+#   unsigned           不需要任何 Secret，只验证能否编译通过并产出未签名 IPA（不能安装）
+#   app-store-connect  签名打包 → 上传 TestFlight → 发布版本信息到 BrisApp（默认）
+#   ad-hoc             登记 UDID 的设备可直接安装（需 Ad Hoc Profile）
+#   development        开发调试包（需 Development 证书与 Profile）
+# ============================================================
 
 on:
   workflow_dispatch:
@@ -29,6 +39,11 @@ on:
           - app-store-connect   # TestFlight / App Store
           - ad-hoc              # 登记 UDID 的设备直接安装（不过期）
           - development         # 开发调试包
+          - unsigned            # 不签名编译验证（无需 Secrets）
+
+concurrency:
+  group: ios-build-${{ github.ref }}-${{ inputs.distribution }}
+  cancel-in-progress: false
 
 jobs:
   ios:
@@ -41,6 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Select Xcode 15.4
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '15.4'
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -49,15 +69,31 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Sync Capacitor iOS
+      - name: Sync Capacitor iOS (copy web assets + plugins)
         run: npx cap sync ios
 
-      - name: CocoaPods install
+      - name: Ensure CocoaPods workspace
         run: |
-          cd ios/App
-          pod install --repo-update
+          set -euo pipefail
+          if [ ! -d "$WORKSPACE" ]; then
+            echo "App.xcworkspace 不存在，执行 pod install"
+            (cd ios/App && pod install)
+          fi
+          test -d "$WORKSPACE"
+
+      - name: Verify web bundle synced
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./package.json').version")
+          echo "Version: $VER"
+          test -f ios/App/App/public/index.html
+          test -f ios/App/App/capacitor.config.json
+          grep -q "app.html" ios/App/App/public/index.html
+          grep -q "v${VER}" ios/App/App/public/index.html
+          echo "Web bundle OK (app.html + v${VER})"
 
       - name: Import signing certificate & provisioning profile
+        if: inputs.distribution != 'unsigned'
         env:
           IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
@@ -65,6 +101,9 @@ jobs:
           IOS_PROFILE_UUID: ${{ secrets.IOS_PROFILE_UUID }}
         run: |
           set -euo pipefail
+          for v in IOS_CERT_P12_BASE64 IOS_CERT_PASSWORD IOS_PROFILE_BASE64 IOS_PROFILE_UUID; do
+            if [ -z "${!v:-}" ]; then echo "::error::缺少 Secret: $v（若只想先验证编译，请选 unsigned）"; exit 1; fi
+          done
           KEYCHAIN=build.keychain
           KEYCHAIN_PWD=actions
           security create-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
@@ -77,32 +116,53 @@ jobs:
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           echo "$IOS_PROFILE_BASE64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/"$IOS_PROFILE_UUID".mobileprovision
           rm -f build-cert.p12
+          echo "Signing identities:"
+          security find-identity -v -p codesigning "$KEYCHAIN" || true
 
-      - name: Archive
-        env:
-          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
-          IOS_PROFILE_SPECIFIER: ${{ secrets.IOS_PROFILE_SPECIFIER }}
+      - name: Archive (unsigned)
+        if: inputs.distribution == 'unsigned'
         run: |
           set -euo pipefail
           xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
             -sdk iphoneos -derivedDataPath build/DerivedData \
             -archivePath build/App.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS=""
+          mkdir -p build/ipa/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/ipa/Payload/
+          (cd build/ipa && zip -qry App-unsigned.ipa Payload)
+          ls -lh build/ipa/App-unsigned.ipa
+
+      - name: Archive (signed)
+        if: inputs.distribution != 'unsigned'
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_PROFILE_SPECIFIER: ${{ secrets.IOS_PROFILE_SPECIFIER }}
+        run: |
+          set -euo pipefail
+          for v in IOS_TEAM_ID IOS_PROFILE_SPECIFIER; do
+            if [ -z "${!v:-}" ]; then echo "::error::缺少 Secret: $v"; exit 1; fi
+          done
+          CERT="Apple Distribution"
+          if [ "${{ inputs.distribution }}" = "development" ]; then CERT="Apple Development"; fi
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -derivedDataPath build/DerivedData \
+            -archivePath build/App.xcarchive archive \
             CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$CERT" \
             DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
             PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_SPECIFIER" \
             PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
 
       - name: Export IPA (${{ inputs.distribution }})
+        if: inputs.distribution != 'unsigned'
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_PROFILE_SPECIFIER: ${{ secrets.IOS_PROFILE_SPECIFIER }}
         run: |
           set -euo pipefail
           METHOD="${{ inputs.distribution }}"
-          PROFILE_LINE=""
-          if [ "$METHOD" != "app-store-connect" ]; then
-            PROFILE_LINE="<key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${IOS_PROFILE_SPECIFIER}</string></dict>"
-          fi
+          CERT="Apple Distribution"
+          if [ "$METHOD" = "development" ]; then CERT="Apple Development"; fi
           cat > build/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -110,13 +170,16 @@ jobs:
             <key>method</key><string>${METHOD}</string>
             <key>teamID</key><string>${IOS_TEAM_ID}</string>
             <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>${CERT}</string>
+            <key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${IOS_PROFILE_SPECIFIER}</string></dict>
             <key>stripSwiftSymbols</key><true/>
             <key>compileBitcode</key><false/>
-            ${PROFILE_LINE}
+            <key>uploadSymbols</key><true/>
           </dict></plist>
           EOF
           xcodebuild -exportArchive -archivePath build/App.xcarchive \
             -exportPath build/ipa -exportOptionsPlist build/ExportOptions.plist
+          ls -lh build/ipa/
 
       - name: Upload to TestFlight
         if: inputs.distribution == 'app-store-connect'
@@ -126,9 +189,13 @@ jobs:
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          for v in APPSTORE_API_KEY_ID APPSTORE_ISSUER_ID APPSTORE_API_PRIVATE_KEY; do
+            if [ -z "${!v:-}" ]; then echo "::error::缺少 Secret: $v"; exit 1; fi
+          done
           mkdir -p ~/private_keys
           echo "$APPSTORE_API_PRIVATE_KEY" > ~/private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8
           IPA=$(ls build/ipa/*.ipa | head -n 1)
+          echo "Uploading $IPA to TestFlight..."
           xcrun altool --upload-app -f "$IPA" -t ios \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_ISSUER_ID" --verbose
 
