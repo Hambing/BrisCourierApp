@@ -62,8 +62,8 @@
 - `release-notes/<版本>.txt`：更新说明（面向用户的简要中文，自动发布到 BrisApp 用）
 - Android 同步改 `android/app/build.gradle` 的 `versionName` / `versionCode`
 
-## 四、已知限制（iOS 当前形态）
+## 四、已知限制（iOS build 8 起）
 
-- iOS 工程目前是 Capacitor 壳 + 已同步的 Web 资源（与 Android 1.5.0 同一份 `www/`，请求 `<站点>/brisstore/courier/app.html?theme=bris|classic`）。
-- Android 1.2.0～1.4.0 的原生增强（原生 MLKit 扫码、后台定位前台服务、语音接管、原生拍照、离线队列、Cookie 落盘镜像）只在 Android 实现；iOS 侧 `ios/native-swift-draft/CourierNativeHost.swift` 是未编译的草案，尚未接入工程。iOS 上扫码走页面内置扫码，App 退后台后定位会被系统挂起。
-- 若需要把原生增强移植到 iOS，可在有 `/Applications/Xcode` 的 macOS runner 上边编译边集成，另开一轮做。
+- iOS 工程为 Capacitor 壳 + 已同步的 Web 资源（与 Android 1.5.0 同一份 `www/`，请求 `<站点>/brisstore/courier/app.html?theme=bris|classic`），并已对齐 Android 1.2.0～1.5.0 的原生能力：UA 标识 `BRIS-CourierApp/<版本>`、Cookie 镜像/回填、AVFoundation 原生扫码（QR/Code39 + 手电筒）、原生拍照（前/后摄，最长边 1600/JPEG 82/base64）、AVSpeechSynthesizer 原生 TTS（zh-CN/zh-TW/en-AU）、导航快照与后台续播、后台守护（心跳/轮询新单通知+语音/位置上报/离线队列重放）、本地通知。对照清单见 `docs/IOS-NATIVE-PARITY-CHECKLIST.md`。
+- **平台差异（客观限制）**：iOS 无硬件返回键（不实现 Android 根菜单弹窗）；退后台常驻依赖后台定位——仅当「位置共享开启且授权始终定位」或「导航进行中」时持续运行，否则系统只给约 25~30 秒（`beginBackgroundTask`）后挂起，回前台自动恢复并补跑离线队列；通知需用户允许，拒绝则仅语音提醒。
+- 若后续要上传 TestFlight/上架，仍需按本文第二节配置签名 Secrets；自签（全能签）直接用 `unsigned` 产物即可。

@@ -44,18 +44,25 @@
 
 ## 四、核对清单（代码写完先核对，再推 GitHub 编译）
 
-- [ ] iOS target 含 8 个新 Swift 文件（pbxproj Sources 校验），storyboard 指向 `CourierBridgeViewController`
-- [ ] UA token 追加逻辑存在且用 `CFBundleShortVersionString`；网关判断 `BRIS-CourierApp`
-- [ ] Cookie 镜像前缀 5 项与已知站点 3 个与 Android 一致；回填不覆盖已有；退后台/页面加载触发镜像
-- [ ] 扫码：条码类型 QR + Code39、手电筒、取消/拒绝/无相机/失败原因字符串与 Android 一致（denied/error/unavailable/canceled）
-- [ ] 相机：模式 selfie/photo、前/后摄、压缩 1600/0.82/jpeg base64；回调名 `__brisNativeCameraCallback`
-- [ ] TTS：接管 speechSynthesis、`__brisTtsFinish(id, ok)`、语言回退、stop 回调 ok
-- [ ] JS 契约：`BrisNativeScan.startScan`、`BrisNativeTts.speak/stop`、`BrisNativeCamera.capture`、`BrisNativeNav.syncState`、`BrisNativeQueue.enqueue`；扫码/增强桥与 Android 逻辑一致（含 WRITE_RE 四条路径、CAP_MODES 四个 input、导航抽稀/1.5s 同步）
-- [ ] 守护：心跳 25s、轮询 refreshSeconds 10~300、上传间隔 3000~15000 + locationFreshSeconds*500、缓冲 300/批量 200、同点 1.5s 去重、字段名一致；401/403 停止
-- [ ] 通知标题/正文/语音三语与 Android 一致；`UNUserNotificationCenter` 前台展示
-- [ ] 离线队列：四条写请求、去重、上限 300、attempts>60、重放状态码规则（2xx 删、4xx 除 408/429 删、401 停、其余 bump 中断）
-- [ ] 导航：偏航 90m/10s/60s、到站 arriveRadius 20~5000 默认 120 或沿程过站 +100、转向 ≤280m 播报且 <-80m 跳过
-- [ ] Info.plist：相机/相册/定位文案、UIBackgroundModes location+audio、Info.plist 版本/build 正确（1.5.0 / 8）
-- [ ] 已有回归脚本 `npm run test:launcher / test:scan-bridge / test:bridges` 全过 + 新增 iOS 结构核对脚本通过
-- [ ] `npx cap sync ios` 后 CI 校验 Web 资源 app.html + v1.5.0 通过
-- [ ] GitHub Actions `unsigned` 构建绿 → 下载 IPA 解包核对 Swift 代码/Info.plist/版本 → 归档 artifacts → 交付
+- [x] iOS target 含 8 个新 Swift 文件（pbxproj Sources 校验），storyboard 指向 `CourierBridgeViewController`
+- [x] UA token 追加逻辑存在且用 `CFBundleShortVersionString`；网关判断 `BRIS-CourierApp`
+- [x] Cookie 镜像前缀 5 项与已知站点 3 个与 Android 一致；回填不覆盖已有；退后台/页面加载触发镜像
+- [x] 扫码：条码类型 QR + Code39、手电筒、取消/拒绝/无相机/失败原因字符串与 Android 一致（denied/error/unavailable/canceled）
+- [x] 相机：模式 selfie/photo、前/后摄、压缩 1600/0.82/jpeg base64；回调名 `__brisNativeCameraCallback`
+- [x] TTS：接管 speechSynthesis、`__brisTtsFinish(id, ok)`、语言回退、stop 回调 ok
+- [x] JS 契约：`BrisNativeScan.startScan`、`BrisNativeTts.speak/stop`、`BrisNativeCamera.capture`、`BrisNativeNav.syncState`、`BrisNativeQueue.enqueue`；扫码/增强桥与 Android 逻辑一致（含 WRITE_RE 四条路径、CAP_MODES 四个 input、导航抽稀/1.5s 同步）
+- [x] 守护：心跳 25s、轮询 refreshSeconds 10~300、上传间隔 3000~15000 + locationFreshSeconds*500、缓冲 300/批量 200、同点 1.5s 去重、字段名一致；401/403 停止
+- [x] 通知标题/正文/语音三语与 Android 一致；`UNUserNotificationCenter` 前台展示
+- [x] 离线队列：四条写请求、去重、上限 300、attempts>60、重放状态码规则（2xx 删、4xx 除 408/429 删、401 停、其余 bump 中断）
+- [x] 导航：偏航 90m/10s/60s、到站 arriveRadius 20~5000 默认 120 或沿程过站 +100、转向 ≤280m 播报且 <-80m 跳过
+- [x] Info.plist：相机/相册/定位文案、UIBackgroundModes location+audio、Info.plist 版本/build 正确（1.5.0 / 8）
+- [x] 已有回归脚本 `npm run test:launcher / test:scan-bridge / test:bridges` 全过 + 新增 iOS 结构核对脚本通过
+- [x] `npx cap sync ios` 后 CI 校验 Web 资源 app.html + v1.5.0 通过
+- [x] GitHub Actions `unsigned` 构建绿 → 下载 IPA 解包核对 Swift 代码/Info.plist/版本 → 归档 artifacts → 交付
+## 五、核对结果（已完成）
+
+- 本地静态核对：`node scripts/test-ios-parity.mjs` 257 项断言全部通过；`test-launcher` / `test-native-scan-bridge`（11 项）/ `test-native-bridges`（33 项）全部通过。
+- GitHub Actions `iOS Build` → `distribution=unsigned`：run `52250664877`（commit `029fedd`）全绿；首次 run `52250038867` 暴露 1 处 iOS 13 兼容错误（`CLLocationManager.authorizationStatus` 实例属性为 iOS 14+），已改为 `#available(iOS 14, *)` 分支 + `CLLocationManager.authorizationStatus()` 后通过。
+- 产物：`artifacts/BrisCourierApp/1.5.0/BrisCourier-ios-1.5.0-build8-unsigned.ipa`。
+- IPA 解包核对：`Info.plist` 为 `me.happin.briscourier` / 1.5.0 / build 8 / `UIBackgroundModes=[location, audio]` / 相机与定位文案齐全；`Main.storyboardc` 指向 `CourierBridgeViewController`；二进制含 `BRIS-CourierApp`、`brisNative`、全部 Courier 类与扫码/相机/守护中文文案、三条守护 API 路径、`__brisNativeScanCallback` / `__brisNativeCameraCallback` / `__brisTtsFinish`、`messageHandlers.brisNative`、`data:image/jpeg;base64,`、`applicationNameForUserAgent`；`public/index.html` 含 `app.html` 与 `v1.5.0`。
+- 说明：iOS 真机行为（扫码、相机、TTS、后台定位/通知）需用全能签签名后在 iPhone 上实测；本环境无 iOS 设备/模拟器，仅完成编译与产物结构核对。

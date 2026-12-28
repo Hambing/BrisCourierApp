@@ -13,12 +13,12 @@
 | `www/index.html` | 壳的本地启动页：选择站点 + 界面主题（品牌新版 / 经典版），选中后记住并跳转远端脚夫页 |
 | `capacitor.config.json` | Capacitor 配置：appId、appName、`server.allowNavigation`（限定 3 个站点域名及子域留在 App 内，其它链接如 wa.me / Google Maps 交系统浏览器） |
 | `android/` | Android 原生工程（AndroidManifest 声明相机 / 定位 / 震动 / 前台服务权限；MainActivity 定制状态栏颜色、返回键菜单、Cookie 镜像与 1.4.0 原生桥注入；`CourierGuardService` 后台守护；`ScanActivity` 原生扫码；`CaptureActivity` 原生拍照；`TtsEngine` 原生语音；`OfflineQueue` 离线队列） |
-| `ios/native-swift-draft/` | iOS 原生桥草案 `CourierNativeHost.swift`（P1–P5 对应 Swift 代码，**未编译**，需 Mac/Xcode 集成验证，见目录内 README） |
+| `ios/` | iOS 原生工程（build 8 起与 Android 原生能力对齐：`CourierBridgeViewController` 追加 UA、`CourierNativeHost` 桥/生命周期、`CourierBridgeJS` 注入脚本、`CourierCookieMirror` Cookie 镜像回填、`CourierScanViewController` 原生扫码、`CourierCameraViewController` 原生拍照、`CourierTts` 原生语音、`CourierGuard` 后台守护+导航续播+离线队列重放、`OfflineQueueStore` 持久化队列；Info.plist 已补相机 / 定位 / 相册权限文案、`UIBackgroundModes=location,audio`、`ITSAppUsesNonExemptEncryption=false`；对照清单见 `docs/IOS-NATIVE-PARITY-CHECKLIST.md`） |
 | `scripts/test-native-scan-bridge.mjs` | 原生扫码桥回归测试（提取 MainActivity 注入脚本，模拟两包成功/取消/拒权限回退/失败提示），`npm run test:scan-bridge` |
 | `scripts/test-native-bridges.mjs` | 1.4.0 注入增强桥回归测试（TTS 接管/onend、相机输入接管与回退、fetch 镜像入队、导航快照、退后台状态采集，33 项断言），`npm run test:bridges` |
 | `docs/PLAN-1.4.0.md` | 1.4.0（P1–P5）落盘任务清单与验收项 |
+| `scripts/test-ios-parity.mjs` | iOS 原生对齐静态核对（pbxproj/storyboard/Info.plist/注入 JS 语法与契约/守护常量/离线队列规则，257 项断言），`npm run test:ios-parity` |
 | `android/keystore/`、`android/keystore.properties` | Android 发布签名证书与密码（**务必备份，丢失后无法覆盖升级，切勿外传**） |
-| `ios/` | iOS 原生工程（Info.plist 已补相机 / 定位 / 相册权限文案、`UIBackgroundModes=location` 后台定位声明、`ITSAppUsesNonExemptEncryption=false`） |
 | `assets/` | 图标 / 启动图源文件（来自脚夫端现有图标），`npx capacitor-assets generate` 生成各平台资源 |
 | `scripts/build-android.ps1` | Windows 一键构建签名 Release APK 并归档到 `../artifacts/BrisCourierApp/<版本>/` |
 | `scripts/test-launcher.mjs` | 启动页回归测试（jsdom 模拟选站点 → 点进入的点击链路），`node scripts/test-launcher.mjs` |
@@ -35,7 +35,7 @@
    - 路线导航 / 实时位置共享：`navigator.geolocation` → 首次使用弹系统定位授权
    - 震动提示、语音播报（speechSynthesis）、全屏导航、MapLibre WebGL 均可用
 
-## 原生能力增强 P1–P5（1.4.0，Android 已实现；iOS 见 `ios/native-swift-draft/`）
+## 原生能力增强 P1–P5（1.4.0 Android 已实现；iOS build 8 已对齐实现）
 
 统一由 `CourierGuardService`（后台守护，`foregroundServiceType="location|dataSync"`）与注入脚本 `NATIVE_ENHANCE_JS` 实现，页面侧不改代码，原生不可用时回退 H5 原逻辑；详见 `docs/PLAN-1.4.0.md`。
 
@@ -158,9 +158,11 @@ open App.xcworkspace
 - **未接入推送通知**：脚夫页仍按 `rules.courier.refreshSeconds` 轮询刷新任务。
 - **完全离线不可用**：页面自带 `sw.js` 缓存外壳，但业务接口需联网。
 - 切换站点 / 主题通过返回键菜单或重开 App 后在启动页操作。
+- **iOS（build 8）平台限制**：无硬件返回键，不实现 Android 的根菜单弹窗；后台常驻仅在「位置共享开启且系统已授权始终定位」或「导航进行中」时由后台定位保活，否则退后台后系统只给约 25~30 秒（`beginBackgroundTask`）后挂起，回前台自动恢复；通知需用户允许系统通知权限，拒绝则只有语音提醒。
 
 ## 版本记录
 
+- **1.5.0（iOS build 8：原生能力与 Android 对齐）**：iOS 新增 9 个 Swift 文件并接入 App target——`CourierBridgeViewController`（UA 追加 `BRIS-CourierApp/1.5.0`）、`CourierNativeHost`（`brisNative` 消息桥 + 注入 `CourierBridgeJS` + 前后台生命周期 + 通知权限/前台展示 + 前台 8s 队列重放）、`CourierBridgeJS`（与 Android 同一套扫码/增强/状态上报 JS 契约）、`CourierCookieMirror`（5 类 Cookie 镜像/回填 + 守护请求头）、`CourierScanViewController`（AVFoundation QR/Code39 + 手电筒）、`CourierCameraViewController`（前/后摄拍照，1600/0.82/base64 dataURL）、`CourierTts`（AVSpeechSynthesizer 三语回退）、`CourierGuard`（25s 心跳、bundle 轮询新单通知+语音、位置共享 track 上报、导航快照投影续播、离线队列重放、401/403 停）、`OfflineQueueStore`（JSON 持久化离线队列）；`Info.plist` 后台模式补 `audio`；新增 `scripts/test-ios-parity.mjs`（257 项断言）；GitHub Actions `unsigned` 构建通过，产物 `BrisCourier-ios-1.5.0-build8-unsigned.ipa`。
 - **1.5.0**：App 请求独立脚夫端入口页 `<站点>/brisstore/courier/app.html?theme=bris|classic`，不再与网页端共用 `courier.html`/`courier2.html`；启动页 `buildUrl` 与回归测试断言同步更新；版本升至 1.5.0（versionCode 7 / iOS build 7）。
 - **1.4.0**：原生能力增强 P1–P5。`LocationRelayService` 合并升级为 `CourierGuardService`（`location|dataSync` 前台服务）：后台会话保活心跳 + 按 `refreshSeconds` 轮询 `bundle` 识别新派订单 → 高优先级通知 + 语音（P1）；`TtsEngine` 原生 TTS 接管 `speechSynthesis`（P2）；导航快照 + 原生定位投影的锁屏/后台转向、到站、偏航播报（P3，轻量版）；`CaptureActivity` 原生拍照接管四个拍照输入（P4）；SQLite 离线队列镜像重放幂等写请求（P5）。新增权限 `FOREGROUND_SERVICE_DATA_SYNC`、`CaptureActivity` 组件声明；新增 `scripts/test-native-bridges.mjs`（33 项断言）；iOS 侧更新版本到 1.4.0（build 6）并附 `ios/native-swift-draft/` Swift 草案（未编译，待 Mac 验证）。
 - **1.3.0**：网关 URL 受控「按用户」授权适配。UA 追加 `BRIS-CourierApp/<版本>` 让网关返回脚夫端专用等待页；WebView 接受 Cookie/第三方 Cookie、加载完成与退后台时 `CookieManager.flush()`；网关键 Cookie 按站点镜像到 SharedPreferences 并在启动/加载后回填（已有不覆盖）；iOS 工程版本同步升至 1.3.0（build 5），版本升至 1.3.0（versionCode 5）。
