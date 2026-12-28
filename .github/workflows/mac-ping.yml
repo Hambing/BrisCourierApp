@@ -1,0 +1,8 @@
+name: MacPing
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: macos-latest
+    steps:
+      - run: uname -a
