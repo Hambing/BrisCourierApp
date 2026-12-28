@@ -15,6 +15,15 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
+		B51C10010000000000000001 /* CourierBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20010000000000000001 /* CourierBridgeViewController.swift */; };
+		B51C10020000000000000002 /* CourierNativeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20020000000000000002 /* CourierNativeHost.swift */; };
+		B51C10030000000000000003 /* CourierTts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20030000000000000003 /* CourierTts.swift */; };
+		B51C10040000000000000004 /* CourierScanViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20040000000000000004 /* CourierScanViewController.swift */; };
+		B51C10050000000000000005 /* CourierCameraViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20050000000000000005 /* CourierCameraViewController.swift */; };
+		B51C10060000000000000006 /* CourierCookieMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20060000000000000006 /* CourierCookieMirror.swift */; };
+		B51C10070000000000000007 /* OfflineQueueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20070000000000000007 /* OfflineQueueStore.swift */; };
+		B51C10080000000000000008 /* CourierGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20080000000000000008 /* CourierGuard.swift */; };
+		B51C10090000000000000009 /* CourierBridgeJS.swift in Sources */ = {isa = PBXBuildFile; fileRef = B51C20090000000000000009 /* CourierBridgeJS.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +39,15 @@
 		AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_App.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.release.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.release.xcconfig"; sourceTree = "<group>"; };
 		FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.debug.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig"; sourceTree = "<group>"; };
+		B51C20010000000000000001 /* CourierBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierBridgeViewController.swift; sourceTree = "<group>"; };
+		B51C20020000000000000002 /* CourierNativeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierNativeHost.swift; sourceTree = "<group>"; };
+		B51C20030000000000000003 /* CourierTts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierTts.swift; sourceTree = "<group>"; };
+		B51C20040000000000000004 /* CourierScanViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierScanViewController.swift; sourceTree = "<group>"; };
+		B51C20050000000000000005 /* CourierCameraViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierCameraViewController.swift; sourceTree = "<group>"; };
+		B51C20060000000000000006 /* CourierCookieMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierCookieMirror.swift; sourceTree = "<group>"; };
+		B51C20070000000000000007 /* OfflineQueueStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineQueueStore.swift; sourceTree = "<group>"; };
+		B51C20080000000000000008 /* CourierGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierGuard.swift; sourceTree = "<group>"; };
+		B51C20090000000000000009 /* CourierBridgeJS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourierBridgeJS.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +93,15 @@
 			children = (
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				B51C20010000000000000001 /* CourierBridgeViewController.swift */,
+				B51C20020000000000000002 /* CourierNativeHost.swift */,
+				B51C20030000000000000003 /* CourierTts.swift */,
+				B51C20040000000000000004 /* CourierScanViewController.swift */,
+				B51C20050000000000000005 /* CourierCameraViewController.swift */,
+				B51C20060000000000000006 /* CourierCookieMirror.swift */,
+				B51C20070000000000000007 /* OfflineQueueStore.swift */,
+				B51C20080000000000000008 /* CourierGuard.swift */,
+				B51C20090000000000000009 /* CourierBridgeJS.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -210,6 +237,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				B51C10010000000000000001 /* CourierBridgeViewController.swift in Sources */,
+				B51C10020000000000000002 /* CourierNativeHost.swift in Sources */,
+				B51C10030000000000000003 /* CourierTts.swift in Sources */,
+				B51C10040000000000000004 /* CourierScanViewController.swift in Sources */,
+				B51C10050000000000000005 /* CourierCameraViewController.swift in Sources */,
+				B51C10060000000000000006 /* CourierCookieMirror.swift in Sources */,
+				B51C10070000000000000007 /* OfflineQueueStore.swift in Sources */,
+				B51C10080000000000000008 /* CourierGuard.swift in Sources */,
+				B51C10090000000000000009 /* CourierBridgeJS.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,7 +384,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
@@ -368,7 +404,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";

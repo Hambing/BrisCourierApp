@@ -11,7 +11,8 @@
     "open:ios": "cap open ios",
     "test:launcher": "node scripts/test-launcher.mjs",
     "test:scan-bridge": "node scripts/test-native-scan-bridge.mjs",
-    "test:bridges": "node scripts/test-native-bridges.mjs"
+    "test:bridges": "node scripts/test-native-bridges.mjs",
+    "test:ios-parity": "node scripts/test-ios-parity.mjs"
   },
   "dependencies": {
     "@capacitor/android": "6.2.4",
