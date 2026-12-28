@@ -312,8 +312,7 @@ final class CourierNativeHost: NSObject, WKScriptMessageHandler, UNUserNotificat
 
     private func startQueueTimer() {
         stopQueueTimer()
-        let t = Timer(timeInterval: 8.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
+        let t = Timer(timeInterval: 8.0, repeats: true) { _ in
             if UIApplication.shared.applicationState != .background {
                 CourierGuard.shared.replayQueueInForeground()
             }

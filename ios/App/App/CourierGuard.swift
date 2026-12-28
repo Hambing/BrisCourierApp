@@ -436,7 +436,13 @@ final class CourierGuard: NSObject, CLLocationManagerDelegate {
         guard let m = locationManager else { return }
         let want = control.sync { running && (locationEnabled || navActive) }
         if !want { return }
-        switch m.authorizationStatus {
+        let st: CLAuthorizationStatus
+        if #available(iOS 14.0, *) {
+            st = m.authorizationStatus
+        } else {
+            st = CLLocationManager.authorizationStatus()
+        }
+        switch st {
         case .notDetermined:
             m.requestWhenInUseAuthorization()
         case .authorizedWhenInUse:
