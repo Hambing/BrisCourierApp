@@ -121,7 +121,7 @@ $env:BRISAPP_PUBLISH_TOKEN='<PublishToken>'
 powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1
 ```
 
-也支持 `scripts\publish.local.json`（已 gitignore，格式 `{"url":"https://<站点>/brisapp/api/release","token":"..."}`）或脚本参数 `-PublishUrl/-PublishToken`；加 `-NoPublish` 只构建归档不发布。更新说明读取 `release-notes/<version>.txt`（每行一条）。发布成功后安装页 `/brisapp` 立即显示新版本，无需重新打包 BrisApp 模块。**更新说明只写用户可感知的变化（如“优化了用户体验”），不要写架构、设计或实现细节。**
+也支持 `scripts\publish.local.json`（已 gitignore，支持 `{"urls":["https://bris.happin.me/brisapp/api/release","https://bris.ciggyrepublic01.com/brisapp/api/release"],"token":"..."}` 或单个 `"url"`）或脚本参数 `-PublishUrl`（多个用 `;` 分隔；只写站点根地址也会自动补 `/brisapp/api/release`）/`-PublishToken`；加 `-NoPublish` 只构建归档不发布。更新说明读取 `release-notes/<version>.txt`（每行一条）。发布会逐个发往配置的全部站点，某个站点失败会继续发完其余站点并最终报错。发布成功后各站点安装页 `/brisapp` 立即显示新版本，无需重新打包 BrisApp 模块。**更新说明只写用户可感知的变化（如“优化了用户体验”），不要写架构、设计或实现细节。**
 
 手工构建：
 
