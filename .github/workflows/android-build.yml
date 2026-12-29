@@ -38,13 +38,42 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build and publish signed APK
+      - name: Build signed APK
+        shell: pwsh
+        run: |
+          ./scripts/build-android.ps1 -NoPublish
+
+      - name: Publish APK to BrisApp sites
         shell: pwsh
         env:
           BRISAPP_PUBLISH_TOKEN: ${{ secrets.BRISAPP_PUBLISH_TOKEN }}
         run: |
           if (-not $env:BRISAPP_PUBLISH_TOKEN) { throw '缺少 Secret: BRISAPP_PUBLISH_TOKEN' }
-          ./scripts/build-android.ps1 -PublishUrl "https://bris.happin.me;https://bris.ciggyrepublic01.com" -PublishToken $env:BRISAPP_PUBLISH_TOKEN
+          $text = Get-Content 'android/app/build.gradle' -Raw -Encoding UTF8
+          $version = [regex]::Match($text, 'versionName\s+"([^"]+)"').Groups[1].Value
+          $versionCode = [regex]::Match($text, 'versionCode\s+(\d+)').Groups[1].Value
+          $apk = (Resolve-Path "$env:GITHUB_WORKSPACE/../artifacts/BrisCourierApp/$version/BrisCourier-$version.apk").Path
+          $notes = "$env:GITHUB_WORKSPACE/release-notes/$version.txt"
+          $releasedAt = Get-Date -Format 'yyyy-MM-dd'
+          $urls = @(
+            'https://bris.happin.me/brisapp/api/release',
+            'https://bris.ciggyrepublic01.com/brisapp/api/release'
+          )
+          foreach ($u in $urls) {
+            $out = [IO.Path]::GetTempFileName()
+            try {
+              $code = curl.exe -sS -o $out -w '%{http_code}' --max-time 180 -X POST $u `
+                -H "Authorization: Bearer $env:BRISAPP_PUBLISH_TOKEN" `
+                -F 'platform=android' -F "version=$version" -F "versionCode=$versionCode" `
+                -F 'minAndroid=5.1' -F "releasedAt=$releasedAt" `
+                -F "file=@$apk;filename=BrisCourier-$version.apk" -F "notes=<$notes"
+              $body = if (Test-Path $out) { Get-Content $out -Raw -Encoding UTF8 } else { '' }
+              Write-Host "$u -> HTTP $code $body"
+              if ($code -notmatch '^2\d\d$') { throw "发布失败：$u HTTP $code $body" }
+            } finally {
+              Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+            }
+          }
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
