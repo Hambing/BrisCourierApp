@@ -24,7 +24,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK env
+        shell: pwsh
+        run: |
+          if (-not $env:ANDROID_HOME) {
+            $candidates = @('C:\Android\android-sdk', 'C:\Program Files (x86)\Android\android-sdk', "$env:LOCALAPPDATA\Android\Sdk")
+            $hit = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $hit) { throw '未找到 Android SDK（ANDROID_HOME 为空）' }
+            "ANDROID_HOME=$hit" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "ANDROID_SDK_ROOT=$hit" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
 
       - name: Install npm dependencies
         run: npm ci
