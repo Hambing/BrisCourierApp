@@ -32,15 +32,15 @@ const swiftFiles = [
 for (const f of swiftFiles) ok(fs.existsSync(path.join(iosApp, f)), `缺少 Swift 文件 ${f}`);
 ok(!fs.existsSync(path.join(root, 'ios', 'native-swift-draft')), 'ios/native-swift-draft 应已删除');
 
-// 2. Xcode 工程：9 个 Swift 文件都进 App target Sources，版本 1.6.2 / build 11
+// 2. Xcode 工程：9 个 Swift 文件都进 App target Sources，版本 1.6.3 / build 12
 const pbx = read(path.join(root, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj'));
 for (const f of swiftFiles) {
   ok(pbx.includes(`path = ${f};`), `pbxproj 缺 PBXFileReference ${f}`);
   ok(new RegExp(`${f.replace('.', '\\.')} in Sources \\*/ = \\{isa = PBXBuildFile`).test(pbx), `pbxproj 缺 PBXBuildFile ${f}`);
   ok(pbx.includes(`/* ${f} in Sources */,`), `pbxproj Sources 阶段缺 ${f}`);
 }
-ok(pbx.includes('CURRENT_PROJECT_VERSION = 11;') && !pbx.includes('CURRENT_PROJECT_VERSION = 10;'), 'pbxproj CURRENT_PROJECT_VERSION 应为 11');
-ok(pbx.includes('MARKETING_VERSION = 1.6.2;'), 'pbxproj MARKETING_VERSION 应为 1.6.2');
+ok(pbx.includes('CURRENT_PROJECT_VERSION = 12;') && !pbx.includes('CURRENT_PROJECT_VERSION = 11;'), 'pbxproj CURRENT_PROJECT_VERSION 应为 12');
+ok(pbx.includes('MARKETING_VERSION = 1.6.3;'), 'pbxproj MARKETING_VERSION 应为 1.6.3');
 ok(pbx.includes('AppDelegate.swift in Sources */ = {isa = PBXBuildFile'), 'pbxproj AppDelegate 源引用异常');
 
 // 3. Storyboard 指向 CourierBridgeViewController
