@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F36462">
 <meta name="format-detection" content="telephone=no">
 <title>BRIS 脚夫端</title>
@@ -13,7 +13,9 @@
   --shadow:0 6px 0 rgba(82,37,102,.18);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100%}
+html,body{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-x pan-y}
+img,a,button{-webkit-user-drag:none;user-drag:none}
+input,textarea,select,[contenteditable="true"]{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}
 body{
   margin:0;background:var(--bg);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
@@ -32,8 +34,6 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
 
 /* ---------- 启动页 ---------- */
 #splashView{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;text-align:center;gap:14px}
-.splash-site{font-size:22px;font-weight:900;color:var(--purple)}
-.splash-url{font-size:12px;color:var(--mut);word-break:break-all;max-width:300px}
 .spinner{width:34px;height:34px;border-radius:50%;border:4px solid rgba(82,37,102,.18);border-top-color:var(--brand);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .splash-hint{font-size:13px;color:var(--mut)}
@@ -100,10 +100,8 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
 <main>
   <!-- 已有配置：启动页 -->
   <section id="splashView" class="hidden">
-    <div class="splash-site" id="splashSite">BRIS Store</div>
-    <div class="splash-url" id="splashUrl"></div>
     <div class="spinner" id="splashSpin"></div>
-    <div class="splash-hint" id="splashHint">正在进入脚夫端…</div>
+    <div class="splash-hint" id="splashHint">正在进入…</div>
     <button class="link-btn" id="btnChangeSite">进入较慢？切换站点 / 更改设置</button>
     <br>
     <button class="link-btn" id="btnCheckUpdate">检查更新 / 重新安装（打开浏览器）</button>
@@ -115,9 +113,9 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     <div class="cards" id="presetCards"></div>
 
     <div class="custom-box">
-      <label for="customInput">自定义站点（可选）<small style="font-weight:700;color:#7A6B82"> · Custom site URL</small></label>
-      <input id="customInput" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 https://bris.example.com">
-      <div class="tip">只填域名即可；已选上方站点时留空。</div>
+      <label for="customInput">自定义站点（可选）</label>
+      <input id="customInput" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="请输入站点地址">
+      <div class="tip">只填站点地址即可；已选上方站点时留空。</div>
     </div>
 
     <div class="title">脚夫端界面<small>Courier UI theme</small></div>
@@ -130,10 +128,43 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     <button class="enter-btn" id="btnEnter">进入脚夫端</button>
     <div class="foot">
       <button class="link-btn" id="btnCheckUpdate2" style="padding:6px 10px">检查更新 / 重新安装（打开浏览器）</button>
-      <div>v1.6.2</div>
+      <div>v1.6.3</div>
     </div>
   </section>
 </main>
+
+<script>
+(function () {
+  'use strict';
+  function sourceEl(target) {
+    return target && target.nodeType === 3 ? target.parentElement : target;
+  }
+  function isEditable(target) {
+    var el = sourceEl(target);
+    try { return !!(el && el.closest && el.closest('input,textarea,select,[contenteditable="true"]')); } catch (e) { return false; }
+  }
+  document.addEventListener('contextmenu', function (e) {
+    if (isEditable(e.target)) return;
+    e.preventDefault();
+  }, true);
+  document.addEventListener('selectstart', function (e) {
+    if (isEditable(e.target)) return;
+    e.preventDefault();
+  }, true);
+  document.addEventListener('dblclick', function (e) {
+    if (isEditable(e.target)) return;
+    e.preventDefault();
+  }, { capture: true, passive: false });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      e.preventDefault();
+    }, { capture: true, passive: false });
+  });
+  document.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { capture: true, passive: false });
+})();
+</script>
 
 <script>
 (function () {
@@ -143,9 +174,9 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
   var COURIER_PATH = '/brisstore/courier/';
 
   var PRESETS = [
-    { id: 'one2free', name: 'BRIS Store', host: 'bris.one2free.top', short: 'BR', color: '#F36462' },
-    { id: 'happin', name: 'Happin', host: 'bris.happin.me', short: 'HP', color: '#7B4BB7' },
-    { id: 'ciggy', name: 'Ciggy Republic', host: 'bris.ciggyrepublic01.com', short: 'CR', color: '#E8960C' }
+    { id: 'one2free', name: '测试1', host: 'bris.one2free.top', short: '测1', color: '#F36462' },
+    { id: 'happin', name: '测试2', host: 'bris.happin.me', short: '测2', color: '#7B4BB7' },
+    { id: 'ciggy', name: '生产', host: 'bris.ciggyrepublic01.com', short: '产', color: '#E8960C' }
   ];
 
   var state = { presetId: '', site: '', theme: 'courier2' };
@@ -186,7 +217,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
       b.setAttribute('data-id', p.id);
       b.innerHTML =
         '<span class="dot" style="background:' + p.color + '">' + p.short + '</span>' +
-        '<span class="meta"><span class="nm">' + p.name + '</span><span class="host">https://' + p.host + '</span></span>' +
+        '<span class="meta"><span class="nm">' + p.name + '</span></span>' +
         '<span class="tick">✓</span>';
       b.onclick = function () {
         state.presetId = p.id;
@@ -214,7 +245,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
 
   function showPicker() {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (!state.presetId && state.site) $('customInput').value = state.site;
+    if (!state.presetId && state.site) $('customInput').value = state.site.replace(/^https?:\/\//i, '');
     renderPresets();
     renderTheme();
     $('splashView').classList.add('hidden');
@@ -225,15 +256,13 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
   function enterApp() {
     var raw = $('customInput').value.trim();
     var custom = normalizeSite(raw);
-    if (raw && !custom) { $('errMsg').textContent = '站点地址无效，请填写如 https://bris.one2free.top 的地址。'; return; }
+    if (raw && !custom) { $('errMsg').textContent = '站点地址无效，请检查后重新填写。'; return; }
     var site = custom || state.site;
-    if (!site || !state.presetId && !custom) { $('errMsg').textContent = '请选择一个站点，或填写有效的站点地址。'; return; }
+    if (!site || !state.presetId && !custom) { $('errMsg').textContent = '请选择一个站点，或填写站点地址。'; return; }
     var url = buildUrl(site, state.theme);
     var cfg = { site: site, theme: state.theme, presetId: custom ? '' : state.presetId, savedAt: Date.now() };
     saveCfg(cfg);
     $('errMsg').textContent = '';
-    $('splashSite').textContent = custom ? site.replace(/^https?:\/\//, '') : ((findPreset(state.presetId) || {}).name || site);
-    $('splashUrl').textContent = url;
     $('btnEnter').disabled = true;
     $('btnEnter').textContent = '正在进入…';
     try {
@@ -241,7 +270,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     } catch (e) {
       $('btnEnter').disabled = false;
       $('btnEnter').textContent = '进入脚夫端';
-      $('errMsg').textContent = '无法打开脚夫端：' + ((e && e.message) || e);
+      $('errMsg').textContent = '无法打开脚夫端，请稍后重试。';
     }
   }
 
@@ -279,7 +308,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
     }
     var url = site.replace(/\/+$/, '') + '/brisapp';
     if (!openExternal(url)) {
-      $('errMsg').textContent = '无法调起浏览器，请手动用 Safari / 系统浏览器打开：' + url;
+      $('errMsg').textContent = '无法调起浏览器，请在系统浏览器中打开本站点的安装页。';
     }
   }
 
@@ -312,11 +341,8 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
       state.site = cfg.site;
       state.theme = cfg.theme === 'courier' ? 'courier' : 'courier2';
       state.presetId = cfg.presetId || '';
-      var preset = findPreset(state.presetId);
       $('pickerView').classList.add('hidden');
       $('splashView').classList.remove('hidden');
-      $('splashSite').textContent = preset ? preset.name : cfg.site.replace(/^https?:\/\//, '');
-      $('splashUrl').textContent = buildUrl(state.site, state.theme);
       timer = setTimeout(function () {
         location.replace(buildUrl(state.site, state.theme));
       }, 1500);
@@ -328,7 +354,7 @@ main{flex:1;padding:16px 16px 24px;max-width:520px;width:100%;margin:0 auto}
       state.site = cfg.site;
       state.theme = cfg.theme === 'courier' ? 'courier' : 'courier2';
       state.presetId = cfg.presetId || '';
-      if (!state.presetId) $('customInput').value = cfg.site;
+      if (!state.presetId) $('customInput').value = cfg.site.replace(/^https?:\/\//i, '');
     }
     renderPresets();
     renderTheme();

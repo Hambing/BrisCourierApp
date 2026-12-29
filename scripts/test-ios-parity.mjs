@@ -182,7 +182,8 @@ const launcherHtml = read(path.join(root, 'www', 'index.html'));
 for (const c of ['id="btnCheckUpdate"', 'id="btnCheckUpdate2"', 'function openExternal(', 'function checkUpdate(', "'/brisapp'", 'window.BrisNativeApp.openExternal', 'app.openExternal']) {
   ok(launcherHtml.includes(c), `启动页缺少检查更新相关代码: ${c}`);
 }
-ok(launcherHtml.includes('v1.6.2') && !launcherHtml.includes('禾谱科技'), '启动页版本号应为 v1.6.2 且不显示公司名');
+ok(launcherHtml.includes('v1.6.3') && !launcherHtml.includes('禾谱科技'), '启动页版本号应为 v1.6.3 且不显示公司名');
+ok(!launcherHtml.includes('splashUrl') && !launcherHtml.includes('example.com'), '启动页与选择页不应显示网址或网址示例');
 const wf = read(path.join(root, '.github', 'workflows', 'ios-build.yml'));
 for (const c of ['BRISFREE_PUBLISH_URL', 'BRISFREE_PUBLISH_TOKEN', 'BRISAPP_FREESIGN_URL', 'Upload unsigned IPA to BrisFreeSign', 'status=freesign']) {
   ok(wf.includes(c), `ios-build.yml 缺少免费自签双发配置: ${c}`);
