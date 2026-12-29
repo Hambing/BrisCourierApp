@@ -43,6 +43,13 @@ jobs:
         run: |
           ./scripts/build-android.ps1 -NoPublish
 
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ github.workspace }}/../artifacts/BrisCourierApp/*/BrisCourier-*.apk
+          if-no-files-found: error
+
       - name: Publish APK to BrisApp sites
         shell: pwsh
         env:
@@ -52,8 +59,9 @@ jobs:
           $text = Get-Content 'android/app/build.gradle' -Raw -Encoding UTF8
           $version = [regex]::Match($text, 'versionName\s+"([^"]+)"').Groups[1].Value
           $versionCode = [regex]::Match($text, 'versionCode\s+(\d+)').Groups[1].Value
-          $apk = (Resolve-Path "$env:GITHUB_WORKSPACE/../artifacts/BrisCourierApp/$version/BrisCourier-$version.apk").Path
+          $apk = (Resolve-Path "$env:GITHUB_WORKSPACE/../artifacts/BrisCourierApp/$version/BrisCourier-$version.apk").Path.Replace('\','/')
           $notes = "$env:GITHUB_WORKSPACE/release-notes/$version.txt"
+          $notesText = if (Test-Path $notes) { (Get-Content $notes -Raw -Encoding UTF8).Trim() } else { '' }
           $releasedAt = Get-Date -Format 'yyyy-MM-dd'
           $urls = @(
             'https://bris.happin.me/brisapp/api/release',
@@ -64,20 +72,16 @@ jobs:
             try {
               $code = curl.exe -sS -o $out -w '%{http_code}' --max-time 180 -X POST $u `
                 -H "Authorization: Bearer $env:BRISAPP_PUBLISH_TOKEN" `
-                -F 'platform=android' -F "version=$version" -F "versionCode=$versionCode" `
-                -F 'minAndroid=5.1' -F "releasedAt=$releasedAt" `
-                -F "file=@$apk;filename=BrisCourier-$version.apk" -F "notes=<$notes"
+                --form-string 'platform=android' --form-string "version=$version" --form-string "versionCode=$versionCode" `
+                --form-string 'minAndroid=5.1' --form-string "releasedAt=$releasedAt" `
+                -F "file=@$apk;filename=BrisCourier-$version.apk" --form-string "notes=$notesText"
               $body = if (Test-Path $out) { Get-Content $out -Raw -Encoding UTF8 } else { '' }
               Write-Host "$u -> HTTP $code $body"
-              if ($code -notmatch '^2\d\d$') { throw "发布失败：$u HTTP $code $body" }
+              if ($code -notmatch '^2\d\d$') {
+                Write-Host "::error::$u -> HTTP $code $body"
+                throw "发布失败：$u HTTP $code $body"
+              }
             } finally {
               Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
             }
           }
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-apk
-          path: ${{ github.workspace }}/../artifacts/BrisCourierApp/*/BrisCourier-*.apk
-          if-no-files-found: error
