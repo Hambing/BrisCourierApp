@@ -1,0 +1,45 @@
+name: Android Build (Release)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build and publish signed APK
+        shell: pwsh
+        env:
+          BRISAPP_PUBLISH_TOKEN: ${{ secrets.BRISAPP_PUBLISH_TOKEN }}
+        run: |
+          if (-not $env:BRISAPP_PUBLISH_TOKEN) { throw '缺少 Secret: BRISAPP_PUBLISH_TOKEN' }
+          ./scripts/build-android.ps1 -PublishUrl "https://bris.happin.me;https://bris.ciggyrepublic01.com" -PublishToken $env:BRISAPP_PUBLISH_TOKEN
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ github.workspace }}/../artifacts/BrisCourierApp/*/BrisCourier-*.apk
+          if-no-files-found: error
