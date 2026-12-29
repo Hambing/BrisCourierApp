@@ -1,0 +1,57 @@
+name: Publish Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 含 android-apk 制品的 Actions 运行 ID
+        required: true
+      version_code:
+        description: Android versionCode
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Publish to BrisApp sites
+        shell: pwsh
+        env:
+          BRISAPP_PUBLISH_TOKEN: ${{ secrets.BRISAPP_PUBLISH_TOKEN }}
+        run: |
+          if (-not $env:BRISAPP_PUBLISH_TOKEN) { throw '缺少 Secret: BRISAPP_PUBLISH_TOKEN' }
+          $apk = (Get-ChildItem dist -Filter 'BrisCourier-*.apk' | Select-Object -First 1).FullName.Replace('\','/')
+          if (-not $apk) { throw '未找到 APK 制品' }
+          $version = [regex]::Match((Split-Path $apk -Leaf), '^BrisCourier-(.+)\.apk$').Groups[1].Value
+          $versionCode = '${{ inputs.version_code }}'
+          $releasedAt = Get-Date -Format 'yyyy-MM-dd'
+          $notesText = '优化启动页显示与页面操作手感，提升使用体验'
+          $urls = @(
+            'https://bris.happin.me/brisapp/api/release',
+            'https://bris.ciggyrepublic01.com/brisapp/api/release'
+          )
+          $summary = @('## Android 发布结果', '')
+          foreach ($u in $urls) {
+            $out = [IO.Path]::GetTempFileName()
+            try {
+              $code = curl -sS -o $out -w '%{http_code}' --max-time 180 -X POST $u `
+                -H "Authorization: Bearer $env:BRISAPP_PUBLISH_TOKEN" `
+                --form-string 'platform=android' --form-string "version=$version" --form-string "versionCode=$versionCode" `
+                --form-string 'minAndroid=5.1' --form-string "releasedAt=$releasedAt" `
+                -F "file=@${apk};filename=BrisCourier-$version.apk" --form-string "notes=$notesText"
+              $body = if (Test-Path $out) { Get-Content $out -Raw -Encoding UTF8 } else { '' }
+              Write-Host "$u -> HTTP $code $body"
+              $summary += "- $u -> HTTP $code"
+              $summary += "<pre>$body</pre>"
+            } finally {
+              Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+            }
+          }
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
