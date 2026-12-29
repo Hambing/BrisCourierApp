@@ -43,11 +43,21 @@ jobs:
         run: |
           ./scripts/build-android.ps1 -NoPublish
 
+      - name: Stage APK in workspace
+        shell: pwsh
+        run: |
+          $text = Get-Content 'android/app/build.gradle' -Raw -Encoding UTF8
+          $version = [regex]::Match($text, 'versionName\s+"([^"]+)"').Groups[1].Value
+          $apk = Get-ChildItem "$env:GITHUB_WORKSPACE/../artifacts/BrisCourierApp/$version/BrisCourier-$version.apk" | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/dist" | Out-Null
+          Copy-Item -LiteralPath $apk.FullName -Destination "$env:GITHUB_WORKSPACE/dist/$($apk.Name)" -Force
+          Get-ChildItem "$env:GITHUB_WORKSPACE/dist"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: ${{ github.workspace }}/../artifacts/BrisCourierApp/*/BrisCourier-*.apk
+          path: dist/BrisCourier-*.apk
           if-no-files-found: error
 
       - name: Publish APK to BrisApp sites
@@ -59,7 +69,7 @@ jobs:
           $text = Get-Content 'android/app/build.gradle' -Raw -Encoding UTF8
           $version = [regex]::Match($text, 'versionName\s+"([^"]+)"').Groups[1].Value
           $versionCode = [regex]::Match($text, 'versionCode\s+(\d+)').Groups[1].Value
-          $apk = (Resolve-Path "$env:GITHUB_WORKSPACE/../artifacts/BrisCourierApp/$version/BrisCourier-$version.apk").Path.Replace('\','/')
+          $apk = (Resolve-Path "dist/BrisCourier-$version.apk").Path.Replace('\','/')
           $notes = "$env:GITHUB_WORKSPACE/release-notes/$version.txt"
           $notesText = if (Test-Path $notes) { (Get-Content $notes -Raw -Encoding UTF8).Trim() } else { '' }
           $releasedAt = Get-Date -Format 'yyyy-MM-dd'
