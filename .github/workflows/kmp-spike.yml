@@ -1,0 +1,119 @@
+name: KMP Spike Build (Android APK + iOS unsigned IPA)
+
+# 仅验证链路：
+#   android -> ubuntu-latest 跑 Gradle 出 debug APK
+#   ios     -> macos-latest  跑 Kotlin/Native 出 Shared.framework -> xcodegen -> xcodebuild unsigned archive -> IPA
+# 说明：本工作流不发布到 BrisFreeSign/BrisApp，产物只作为 Actions artifact 保留，避免污染线上发布。
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - spike/kmp
+    paths:
+      - 'kmp-spike/**'
+      - '.github/workflows/kmp-spike.yml'
+
+concurrency:
+  group: kmp-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android debug APK
+        working-directory: kmp-spike
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --stacktrace
+
+      - name: Show APK
+        run: ls -lh kmp-spike/androidApp/build/outputs/apk/debug/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kmp-spike-android-apk
+          path: kmp-spike/androidApp/build/outputs/apk/debug/*.apk
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode (latest stable on runner)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Show Xcode / toolchain versions
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          sw_vers
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-2.5.0-macos-${{ runner.os }}-${{ hashFiles('kmp-spike/gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Build Shared.framework (iosArm64 Release)
+        working-directory: kmp-spike
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :shared:linkReleaseFrameworkIosArm64 --no-daemon --stacktrace
+          ls -la shared/build/bin/iosArm64/releaseFramework/
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: kmp-spike/iosApp
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          ls -la
+
+      - name: Archive (unsigned)
+        working-directory: kmp-spike/iosApp
+        run: |
+          set -euo pipefail
+          xcodebuild -project BrisKmpSpike.xcodeproj -scheme BrisKmpSpike -configuration Release \
+            -sdk iphoneos -derivedDataPath build/DerivedData \
+            -archivePath build/App.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package unsigned IPA
+        working-directory: kmp-spike/iosApp
+        run: |
+          set -euo pipefail
+          mkdir -p build/ipa/Payload
+          cp -R build/App.xcarchive/Products/Applications/BrisKmpSpike.app build/ipa/Payload/
+          (cd build/ipa && zip -qry BrisKmpSpike-unsigned.ipa Payload)
+          ls -lh build/ipa/BrisKmpSpike-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kmp-spike-ios-unsigned-ipa
+          path: kmp-spike/iosApp/build/ipa/BrisKmpSpike-unsigned.ipa
