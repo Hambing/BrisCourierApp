@@ -41,7 +41,13 @@ cd D:\Code_Lab\DoubaoWork\BRISStore\BrisCourierApp\kmp-spike
 - 工作流不配置任何签名/publish Secrets，也不调用 BrisFreeSign / BrisApp 的发布接口，避免污染线上「当前发布 IPA」。
 - iOS 侧每次编译只能通过 GitHub Actions 的 macos runner 验证。
 - 升级到 AGP 9 时：`androidApp` 需去掉 `kotlin("android")` 改用内置 Kotlin；`shared` 需把 `com.android.library` 换成 `com.android.kotlin.multiplatform.library`。
-## CI 运行记录
+## CI 运行记录（2026-12-30）
 
-- Run #1（268a3b0）：android 成功（1m52s，APK 2.61 MB artifact）；ios 未开始执行，GitHub 提示 macOS runner 容量不足 The job was not acquired by Runner of type hosted even after multiple attempts，属平台容量问题，重试验证。
+- Run #1（`268a3b0`）：android 成功（1m52s，APK 2.61 MB artifact）；ios 未开始执行——GitHub 提示 macOS arm64 runner 容量不足 `The job was not acquired by Runner of type hosted even after multiple attempts`（排队 15 分钟后失败），属平台容量问题，不是工程问题。
+- Run #2（`9df3f1d`）：**双端全绿，总耗时 9m9s**
+  - android（ubuntu-latest）：2m4s，产出 `kmp-spike-android-apk` 2.61 MB
+  - ios（macos-latest + latest-stable Xcode）：排队约 4–5 分钟后分配，执行 4m6s，依次跑通 `:shared:linkReleaseFrameworkIosArm64` → `brew install xcodegen` → `xcodegen generate` → `xcodebuild archive`（unsigned）→ 打包 IPA，产出 `kmp-spike-ios-unsigned-ipa` 1010 KB
 
+结论：KMP 共享层 + GitHub Actions 出 Android APK / iOS unsigned IPA 的链路可行。Swift 侧已成功调用 `Greeting().greet()` 与 `ApiClient().fetchZen(completionHandler:)`，说明 Ktor + coroutines 的 Kotlin/Native framework 与 SwiftUI 互操作编译链接通过。
+
+遗留观察：macOS runner 存在排队/容量抖动（run #1 直接未分配到机器），做正式发版流水线时要接受 iOS 构建耗时波动（排队 0–15 分钟 + 执行 4–10 分钟）。
