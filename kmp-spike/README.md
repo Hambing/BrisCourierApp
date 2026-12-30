@@ -41,3 +41,7 @@ cd D:\Code_Lab\DoubaoWork\BRISStore\BrisCourierApp\kmp-spike
 - 工作流不配置任何签名/publish Secrets，也不调用 BrisFreeSign / BrisApp 的发布接口，避免污染线上「当前发布 IPA」。
 - iOS 侧每次编译只能通过 GitHub Actions 的 macos runner 验证。
 - 升级到 AGP 9 时：`androidApp` 需去掉 `kotlin("android")` 改用内置 Kotlin；`shared` 需把 `com.android.library` 换成 `com.android.kotlin.multiplatform.library`。
+## CI 运行记录
+
+- Run #1（268a3b0）：android 成功（1m52s，APK 2.61 MB artifact）；ios 未开始执行，GitHub 提示 macOS runner 容量不足 The job was not acquired by Runner of type hosted even after multiple attempts，属平台容量问题，重试验证。
+
